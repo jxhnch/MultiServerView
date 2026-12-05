@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from './bridge';
 import { IconCheck, IconClose, IconCopy } from './Icons';
 import { PasswordPrompt, isAuthError, type Credentials } from './PasswordPrompt';
+import { askConfirm } from './Confirm';
 import type { KeyInfo, Server } from './types';
 
 type Toast = (msg: string, kind?: 'ok' | 'error') => void;
@@ -124,6 +125,23 @@ export function PublicKeyDialog({
     }
   }
 
+  async function exportKey(part: 'private' | 'public') {
+    if (
+      part === 'private' &&
+      !(await askConfirm(
+        `Save the private key of "${keyInfo.name}" as a file?\nAnyone who gets this file can log in wherever the key is installed. Keep it somewhere safe.`,
+        { title: 'Export private key', confirmLabel: 'Save file' },
+      ))
+    )
+      return;
+    try {
+      const r = await api.keysExport(keyInfo.id, part);
+      if (r.saved) toast(`${part === 'private' ? 'Private' : 'Public'} key saved: ${r.path}`);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+
   async function install(cred?: Credentials) {
     if (!target) return;
     setBusy(true);
@@ -167,6 +185,12 @@ export function PublicKeyDialog({
         <div>
           <button type="button" onClick={copy}>
             {copied ? <IconCheck size={15} /> : <IconCopy size={15} />} {copied ? 'Copied' : 'Copy public key'}
+          </button>{' '}
+          <button type="button" className="ghost" onClick={() => void exportKey('public')}>
+            Export public key…
+          </button>{' '}
+          <button type="button" className="ghost" title="Saves the key as a file for ssh, Git or other programs" onClick={() => void exportKey('private')}>
+            Export private key…
           </button>
         </div>
 

@@ -59,11 +59,13 @@ public sealed partial class MainForm : Form
         var tcs = new TaskCompletionSource<string?>();
         BeginInvoke(() =>
         {
+            var backup = suggestedName.EndsWith(".msv", StringComparison.OrdinalIgnoreCase);
             using var dialog = new SaveFileDialog
             {
                 FileName = suggestedName,
-                Filter = "MultiServerView backup (*.msv)|*.msv|All files (*.*)|*.*",
-                Title = "Save vault backup"
+                Filter = backup ? "MultiServerView backup (*.msv)|*.msv|All files (*.*)|*.*" : "All files (*.*)|*.*",
+                Title = backup ? "Save vault backup" : "Save file",
+                AddExtension = backup
             };
             tcs.SetResult(dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null);
         });

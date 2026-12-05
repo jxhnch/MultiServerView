@@ -517,6 +517,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
       setTimeout(() => dispatch({ event: 'ssh.recording', sessionId: params.sessionId, path, saved: path ? null : 'C:\\Users\\demo\\Documents\\MultiServerView\\Recordings\\demo.log' }), 0);
       return { path };
     }
+    case 'keys.export':
+      return { saved: true, path: `C:\\Users\\demo\\${params.part === 'private' ? 'id_demo' : 'id_demo.pub'}` };
     case 'knownhosts.import':
       return { added: 0, alreadyKnown: 0, conflicts: 0, skipped: 0, hashed: 0 };
     case 'ssh.showRecordFolder':
@@ -1060,6 +1062,8 @@ export const api = {
   keysList: () => call<KeyInfo[]>('keys.list'),
   keysSave: (k: { id?: string; name: string; privateKey?: string; passphrase?: string }) => call<KeyInfo>('keys.save', k),
   keysDelete: (id: string) => call<void>('keys.delete', { id }),
+  /** Saves the private key or the public key line as a file (a save dialog asks where). */
+  keysExport: (id: string, part: 'private' | 'public') => call<{ saved: boolean; path?: string }>('keys.export', { id, part }),
   keysGenerate: (k: { name: string; type: 'ed25519' | 'rsa'; bits?: number; comment?: string }) => call<KeyInfo>('keys.generate', k),
   keysInstall: (k: { keyId: string; serverId: string; switchHost?: boolean } & Credentials) => call<void>('keys.install', k),
 

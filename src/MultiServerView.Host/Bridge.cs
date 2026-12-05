@@ -300,6 +300,25 @@ public sealed class Bridge : IDisposable
                 var generated = KeyTools.Generate(Opt(p, "type"), Int(p, "bits", 3072), Opt(p, "comment"));
                 return KeyDto(_vault.UpsertKey(new KeyEntry { Name = name, PrivateKey = generated.PrivateKey, Kind = generated.Kind }));
             }
+            case "keys.export":
+            {
+                // Saves the key as a file OpenSSH understands: the private key (like ~/.ssh/id_ed25519) or the ".pub" line.
+                var key = _vault.FindKey(Str(p, "id")) ?? throw new KeyNotFoundException("Key not found.");
+                var isPrivate = Str(p, "part") == "private";
+                var fileName = KeyFileName(key.Name) + (isPrivate ? "" : ".pub");
+                var path = await _platform.PickSavePathAsync(fileName);
+                if (path == null) return new { saved = false };
+                var text = isPrivate ? key.PrivateKey.Replace("\r\n", "\n") : KeyTools.PublicKeyLine(key, key.Name);
+                if (!text.EndsWith('\n')) text += "\n";
+                var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+                // ssh refuses a private key that others can read
+                if (!OperatingSystem.IsWindows()) options.UnixCreateMode = isPrivate ? UnixFileMode.UserRead | UnixFileMode.UserWrite : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+                await using (var fs = new FileStream(path, options))
+                await using (var writer = new StreamWriter(fs, new System.Text.UTF8Encoding(false)))
+                    await writer.WriteAsync(text);
+                if (isPrivate && !OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                return new { saved = true, path };
+            }
             case "keys.install":
             {
                 var key = _vault.FindKey(Str(p, "keyId")) ?? throw new KeyNotFoundException("Key not found.");
@@ -1225,6 +1244,13 @@ public sealed class Bridge : IDisposable
             pump.Dispose();
             throw;
         }
+    }
+
+    /// <summary>"My Server Key" -> "My_Server_Key"; never a path or a name Windows refuses.</summary>
+    private static string KeyFileName(string name)
+    {
+        var safe = TerminalRecorder.SafeName(name);
+        return safe == "session" ? "id_key" : safe;
     }
 
     /// <summary>Starts writing the terminal into a file and tells the tab. Returns the path.</summary>
