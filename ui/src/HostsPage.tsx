@@ -8,6 +8,7 @@ import { HostTile } from './HostTile';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { PromptDialog } from './Prompt';
 import { filterServers, parseTarget } from './search';
+import { vmInfo } from './vmInfo';
 import type { Identity, KeyInfo, Server } from './types';
 
 const REACH_TEXT = { up: 'Answers on its port', closed: 'The machine answers, but the port is closed', down: 'No answer' } as const;
@@ -365,7 +366,12 @@ export function HostsPage({
     else if (target) onQuick(target);
   }
 
-  const sub = (s: Server) => (s.protocol === 'serial' ? `serial, ${s.host} ${s.port} baud` : `${s.protocol}, ${s.username || s.host}`);
+  const sub = (s: Server) => {
+    const base = s.protocol === 'serial' ? `serial, ${s.host} ${s.port} baud` : `${s.protocol}, ${s.username || s.host}`;
+    const vm = vmInfo(s);
+    // the VM ID next to the name: it is what the power button starts
+    return vm && s.proxmoxRef ? `${base} · ${vm.short}` : base;
+  };
 
   return (
     <div className="hosts-main">
@@ -520,7 +526,7 @@ export function HostsPage({
                     onPointerDown={(e) => startHostDrag(e, s)}
                     aria-selected={marked.has(s.id)}
                     tabIndex={0}
-                    title={`${s.name} – ${s.host}:${s.port}`}
+                    title={`${s.name} – ${s.host}:${s.port}${vmInfo(s) ? `\n${vmInfo(s)!.long}` : ''}`}
                     onClick={(e) => {
                       if (selecting || e.ctrlKey || e.metaKey) toggleMark(s.id);
                       else setPicked(s.id);
@@ -557,7 +563,7 @@ export function HostsPage({
                       <button
                         type="button"
                         className="edit-btn power-btn"
-                        title={`Power: ${vmStates[s.id]}`}
+                        title={`Power: ${vmStates[s.id]}${vmInfo(s) ? ` · ${vmInfo(s)!.long}` : ''}`}
                         aria-label={`Power of ${s.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -711,14 +717,20 @@ export function HostsPage({
           items={(() => {
             const st = vmStates[powerMenu.server.id];
             const act = (label: string, action: VmAction, extra: Partial<MenuItem> = {}): MenuItem => ({ label, onClick: () => onVmPower(powerMenu.server, action), ...extra });
-            return st === 'running'
-              ? [
-                  act('Shut down (graceful)', 'shutdown'),
-                  act('Restart', 'reboot'),
-                  act('Suspend', 'suspend'),
-                  act('Force stop', 'stop', { danger: true, separator: true }),
-                ]
-              : [act('Start', 'start')];
+            // first line: which machine this is (name and ID), not clickable
+            const vm = vmInfo(powerMenu.server);
+            const head: MenuItem[] = vm ? [{ label: `${powerMenu.server.name} · ${vm.long}`, onClick: () => undefined, disabled: true }] : [];
+            return [
+              ...head,
+              ...(st === 'running'
+                ? [
+                    act('Shut down (graceful)', 'shutdown'),
+                    act('Restart', 'reboot'),
+                    act('Suspend', 'suspend'),
+                    act('Force stop', 'stop', { danger: true, separator: true }),
+                  ]
+                : [act('Start', 'start')]),
+            ];
           })()}
         />
       )}

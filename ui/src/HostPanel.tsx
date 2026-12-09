@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from './bridge';
 import { IconClose, IconEye, IconCheck, IconFolder } from './Icons';
 import { HostTile } from './HostTile';
+import { vmInfo } from './vmInfo';
 import { DEFAULT_PORT, PROTOCOL_LABEL, type Identity, type KeyInfo, type Protocol, type Server } from './types';
 import { askConfirm } from './Confirm';
 
@@ -329,6 +330,13 @@ export function HostPanel({
             </>
           )}
         </div>
+        )}
+
+        {vmInfo(s) && (
+          <div className="group-card">
+            <h3>Virtual machine</h3>
+            <div className="muted small selectable">{vmInfo(s)!.long}</div>
+          </div>
         )}
 
         <div className="group-card">

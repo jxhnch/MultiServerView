@@ -2,6 +2,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { allScreens, getScreen, sleep, type ScreenHandle } from './mcpScreens';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getPlatform, isNative, onEvent, type VmAction, type VmState, type BulkLogin } from './bridge';
+import { vmInfo } from './vmInfo';
 import { emptyServer, isTerminalProtocol, type Identity, type KeyInfo, type Server, type SessionStatus, type SourceInfo, type SourceStatus } from './types';
 import { Unlock } from './Unlock';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
@@ -392,7 +393,8 @@ export function App() {
       const labels: Record<VmAction, string> = { start: 'Starting', shutdown: 'Shutting down', reboot: 'Restarting', suspend: 'Suspending', stop: 'Stopping' };
       try {
         await api.vmsPower(s.id, action);
-        toast(`${labels[action]} ${s.name}…`);
+        const vm = vmInfo(s);
+        toast(`${labels[action]} ${s.name}${vm ? ` (${vm.short})` : ''}…`);
         // look again a few times: the state changes a moment later
         for (const wait of [1500, 3000, 5000, 8000]) {
           await new Promise((r) => setTimeout(r, wait));
