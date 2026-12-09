@@ -35,6 +35,20 @@ export function ProxmoxSection({
   useEffect(() => void load(), [load]);
 
   const importedCount = (p: ProxmoxInfo) => servers.filter((s) => s.proxmoxRef.startsWith(p.id + ':')).length;
+  /** Imported hosts whose address is still the VM name: no IP was known at the time of the import. */
+  const withoutIp = (p: ProxmoxInfo) =>
+    servers.filter((s) => s.proxmoxRef.startsWith(p.id + ':') && s.protocol !== 'web' && !/^[\d.]+$|:/.test(s.host.trim())).length;
+
+  async function findIps(p: ProxmoxInfo) {
+    try {
+      const r = await api.proxmoxRefreshIps(p.id);
+      await onImported();
+      if (r.updated > 0) toast(`${r.updated} IP address${r.updated === 1 ? '' : 'es'} found${r.stillWithout ? `, ${r.stillWithout} still without (VM off or no guest agent)` : ''}`);
+      else toast(`No IP address found for ${r.stillWithout} host${r.stillWithout === 1 ? '' : 's'}. Start the VM and install the guest agent (qemu-guest-agent), then try again.`, 'error');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
 
   async function removeImported(p: ProxmoxInfo) {
     const n = importedCount(p);
@@ -106,6 +120,11 @@ export function ProxmoxSection({
               <button className="primary" onClick={() => setImporting(p)}>
                 Import VMs
               </button>
+              {withoutIp(p) > 0 && (
+                <button className="ghost" title="Some imported hosts only have the VM name as address. Asks Proxmox again for their IP (the VM has to run, with the guest agent)." onClick={() => void findIps(p)}>
+                  Find missing IPs ({withoutIp(p)})
+                </button>
+              )}
               {importedCount(p) > 0 && (
                 <button className="ghost danger" title="Delete all hosts imported from this connection" onClick={() => void removeImported(p)}>
                   Delete imported
@@ -366,7 +385,7 @@ function ImportDialog({
       const chosen = vms.filter((v) => selected.has(key(v))).map((v) => ({ node: v.node, vmid: v.vmid }));
       const r = await api.proxmoxImport({ id: connection.id, vms: chosen, workspace: workspace.trim(), workspaceFromPool: wsMode === 'pool' && hasPools, identityId, keyId, username: keyId ? username.trim() : '', addWeb, groupBy: wsMode === 'pool' && groupBy === 'pool' ? 'none' : groupBy });
       const parts = [`${r.imported} host${r.imported === 1 ? '' : 's'} imported`];
-      if (r.noIp) parts.push(`${r.noIp} without an IP address (VM off or no guest agent) – add the address in the host`);
+      if (r.noIp) parts.push(`${r.noIp} without an IP address (VM off or no guest agent) – their address is the VM name for now; start the VM and use "Find missing IPs"`);
       await onDone(parts.join(', ') + '.');
     } catch (err) {
       setError((err as Error).message);

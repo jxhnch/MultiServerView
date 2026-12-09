@@ -1081,6 +1081,15 @@ public sealed class Bridge : IDisposable
                 _mcp.InvalidateConnections();
                 return new { removed };
             }
+            case "proxmox.refreshIps":
+            {
+                // Fills in the IP address of imported hosts that only have the VM name (VM was off or had no guest agent)
+                var entry = _vault.FindProxmox(Str(p, "id")) ?? throw new KeyNotFoundException("Connection not found.");
+                using var client = ProxmoxClient.Create(entry);
+                var result = await ProxmoxImporter.RefreshAddressesAsync(client, entry.Id, _vault.List());
+                foreach (var host in result.Updated) _vault.Upsert(host);
+                return new { updated = result.Updated.Count, stillWithout = result.StillWithout };
+            }
             case "proxmox.import":
             {
                 var entry = _vault.FindProxmox(Str(p, "id")) ?? throw new KeyNotFoundException("Connection not found.");

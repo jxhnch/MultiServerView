@@ -519,6 +519,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
     }
     case 'keys.export':
       return { saved: true, path: `C:\\Users\\demo\\${params.part === 'private' ? 'id_demo' : 'id_demo.pub'}` };
+    case 'proxmox.refreshIps':
+      return { updated: 0, stillWithout: 0 };
     case 'knownhosts.import':
       return { added: 0, alreadyKnown: 0, conflicts: 0, skipped: 0, hashed: 0 };
     case 'ssh.showRecordFolder':
@@ -1213,6 +1215,8 @@ export const api = {
   proxmoxDelete: (id: string) => call<void>('proxmox.delete', { id }),
   proxmoxRemoveImported: (id: string) => call<{ removed: number }>('proxmox.removeImported', { id }),
   proxmoxVms: (id: string) => call<ProxmoxVmInfo[]>('proxmox.vms', { id }),
+  /** Asks Proxmox again for the IP of imported hosts that only have the VM name as address. */
+  proxmoxRefreshIps: (id: string) => call<{ updated: number; stillWithout: number }>('proxmox.refreshIps', { id }),
   proxmoxImport: (a: {
     id: string;
     vms: { node: string; vmid: number }[];

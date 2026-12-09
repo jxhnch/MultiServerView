@@ -81,7 +81,7 @@ Duplicates are skipped and existing hosts stay untouched.
 
 | Source | Details | Saved passwords and keys |
 |---|---|---|
-| **Proxmox VE** | Read-only API token with certificate pinning. Adds VMs and containers with their IPs and operating systems, optionally with an SSH key as their login, and the Proxmox web interface as a *Web* host. The address may be typed without `https://` and port. Pools can become workspaces or groups. Everything an import added can be deleted again with one click | Not readable |
+| **Proxmox VE** | Read-only API token with certificate pinning. Adds VMs and containers with their IPs and operating systems, optionally with an SSH key as their login, and the Proxmox web interface as a *Web* host. The address may be typed without `https://` and port. Pools can become workspaces or groups. A VM that was off or had no guest agent keeps its name as address; *Find missing IPs* asks Proxmox again once it runs. Everything an import added can be deleted again with one click | Not readable |
 | **VMware Workstation** | Reads your VM library, including addresses from running VMs and the VMware DHCP leases | Not readable |
 | **mRemoteNG** | `confCons.xml` | Passwords, decrypted with its master password (default or custom) |
 | **OpenSSH config** | `~/.ssh/config` | Keys referenced by `IdentityFile` |
