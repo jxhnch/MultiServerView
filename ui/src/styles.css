@@ -2854,8 +2854,7 @@ label {
   padding-top: 7px;
 }
 
-/* terminal that stopped reacting */
-.term-wrap { position: relative; }
+/* terminal that stopped reacting (the banner sits inside .term-wrap, which is already positioned: do not make it "relative" - it would shrink to the height of its content and the terminal would stay at 24 rows) */
 .term-stuck {
   position: absolute;
   left: 50%;
