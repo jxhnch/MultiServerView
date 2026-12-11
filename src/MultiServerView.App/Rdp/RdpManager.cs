@@ -71,7 +71,8 @@ internal sealed class RdpManager : IRdpController, IDisposable
     public void CloseAll() =>
         OnUi(() =>
         {
-            foreach (var id in _sessions.Keys.ToList()) CloseCore(id);
+            // no clean Disconnect() here: it waits for the server, and this runs on the window thread (like in Dispose)
+            foreach (var id in _sessions.Keys.ToList()) CloseCore(id, disconnect: false);
         });
 
     public void SetSuspended(bool suspended) =>

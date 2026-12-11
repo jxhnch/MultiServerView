@@ -83,11 +83,11 @@ public sealed class SshTerminalSession : ITerminalSession
         if (_client is not { } c || Volatile.Read(ref _closedRaised) != 0) return;
         try
         {
-            // IsConnected can stay true after the server went away; sending a keep-alive fails then
+            // only a look at the state: a call that sends (keep-alive) can wait for a dead network, and a timer thread that
+            // waits is one pool thread less every five seconds. SSH.NET sends its own keep-alives anyway.
             if (!c.IsConnected) RaiseClosed("the connection was lost");
-            else c.SendKeepAlive();
         }
-        catch (Exception ex) when (ex is SshException or ObjectDisposedException or InvalidOperationException or IOException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is SshException or ObjectDisposedException or InvalidOperationException or NullReferenceException)
         {
             RaiseClosed("the connection was lost");
         }

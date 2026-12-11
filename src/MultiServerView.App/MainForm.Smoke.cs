@@ -442,6 +442,47 @@ public sealed partial class MainForm
             Check("RDP: closing while connecting", false, ex.Message);
         }
 
+        // 8d. Lock the vault while an RDP session still tries to connect to a server that does not answer: the window must not freeze
+        // (it did: every RDP control is closed on locking, and the close of a connecting control blocks the interface thread)
+        try
+        {
+            var rdp3 = await Call("servers.save", new { name = "smoke-rdp3", host = "10.255.255.1", port = 3389, protocol = "rdp", username = "admin", password = "x" });
+            await Call("rdp.open", new { sessionId = "smoke-rdp-3", serverId = rdp3.GetProperty("id").GetString(), x = 0, y = 100, w = 800, h = 500 });
+            await Task.Delay(1500);
+            var lockTimer = System.Diagnostics.Stopwatch.StartNew();
+            var locking = Task.Run(() => Call("vault.lock")); // like the window: the bridge runs on a pool thread
+            await Task.Delay(50);
+            var ping = System.Diagnostics.Stopwatch.StartNew();
+            var pong = new TaskCompletionSource();
+            BeginInvoke(() => pong.SetResult());
+            await pong.Task;
+            var frozenMs = ping.ElapsedMilliseconds;
+            await locking;
+            Check("Locking the vault with an RDP session that is still connecting does not freeze the window", frozenMs < 1500 && lockTimer.ElapsedMilliseconds < 4000,
+                $"window answered after {frozenMs} ms, lock took {lockTimer.ElapsedMilliseconds} ms ({_rdp.LastCloseTimings})");
+            await Call("vault.unlock", new { password = "smoke-test-pw-2" });
+        }
+        catch (Exception ex)
+        {
+            Check("Locking the vault with a connecting RDP session", false, ex.Message);
+        }
+
+        // 8e. A frozen window leaves a trace: block the window thread on purpose and look for the entry in crash.log
+        try
+        {
+            var logPath = CrashLog.FilePath();
+            var before = File.Exists(logPath) ? File.ReadAllText(logPath).Length : 0;
+            await Task.Delay(1500); // a few heartbeats first
+            Thread.Sleep(10500);    // the window thread does not answer for ten seconds
+            await Task.Delay(5000); // the watch thread writes "answers again"
+            var added = File.Exists(logPath) ? File.ReadAllText(logPath)[before..] : "";
+            Check("A window that stops answering is written to crash.log", added.Contains("has not answered for") && added.Contains("answers again"), added.Replace("\r", "").Replace("\n", " / "));
+        }
+        catch (Exception ex)
+        {
+            Check("A window that stops answering is written to crash.log", false, ex.Message);
+        }
+
         // 9. Back, the window stays usable
         await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
         Check("Back to the hosts view", await WaitFor("document.querySelector('.searchbar')"));

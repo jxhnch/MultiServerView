@@ -113,9 +113,21 @@ public sealed class Bridge : IDisposable
         if (_tunnels.TryRemove(sessionId, out var t)) t.Dispose();
     }
 
+    private readonly ConcurrentDictionary<long, (string Method, DateTime Started)> _busy = new();
+    private long _busySeq;
+
+    /// <summary>The calls that are running right now ("ssh.open (12s), sftp.download (3s)"): for the log when the window hangs.</summary>
+    public string DescribeBusy()
+    {
+        var now = DateTime.UtcNow;
+        var list = _busy.Values.OrderBy(b => b.Started).Select(b => $"{b.Method} ({(now - b.Started).TotalSeconds:0}s)").ToList();
+        return list.Count == 0 ? "no bridge call is running" : "running bridge calls: " + string.Join(", ", list);
+    }
+
     public async Task<string> HandleAsync(string requestJson)
     {
         var id = 0;
+        long ticket = 0;
         try
         {
             using var doc = JsonDocument.Parse(requestJson);
@@ -124,12 +136,22 @@ public sealed class Bridge : IDisposable
             var method = root.GetProperty("method").GetString() ?? "";
             var p = root.TryGetProperty("params", out var pp) ? pp : default;
 
+            // typing and resizing take no time and are very frequent: not worth listing
+            if (method is not ("ssh.input" or "ssh.resize" or "vault.status"))
+            {
+                ticket = Interlocked.Increment(ref _busySeq);
+                _busy[ticket] = (method, DateTime.UtcNow);
+            }
             var result = await DispatchAsync(method, p);
             return JsonSerializer.Serialize(new { id, result }, Json.Options);
         }
         catch (Exception ex)
         {
             return JsonSerializer.Serialize(new { id, error = Friendly(ex) }, Json.Options);
+        }
+        finally
+        {
+            if (ticket != 0) _busy.TryRemove(ticket, out _);
         }
     }
 

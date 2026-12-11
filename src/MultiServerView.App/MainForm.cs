@@ -212,6 +212,15 @@ public sealed partial class MainForm : Form
             // CSS "app-region: drag" on the tab bar makes it the title bar (drag, double-click, snap).
             core.Settings.IsNonClientRegionSupportEnabled = true;
             core.WebMessageReceived += OnWebMessage;
+            // The browser part can die (memory, driver, update): Windows records nothing, the window just turns white.
+            core.ProcessFailed += (_, args) =>
+            {
+                CrashLog.Write($"WebView2 process failed: {args.ProcessFailedKind}, {args.Reason}, exit code {args.ExitCode}");
+                // the page of the window itself crashed: load it again (the vault stays unlocked in the program, the page asks for the state)
+                if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    BeginInvoke(() => { try { core.Reload(); } catch (Exception ex) { CrashLog.Write("Reloading the page failed", ex); } });
+            };
+            StartHangWatch();
             core.NavigationStarting += (_, args) =>
             {
                 if (!IsAllowedUiOrigin(args.Uri, devUrl)) args.Cancel = true;
@@ -289,6 +298,55 @@ public sealed partial class MainForm : Form
         // Everything except receiving the message runs in the background (PBKDF2, SSH connect, HTTP, ...).
         var reply = await Task.Run(() => _bridge.HandleAsync(request));
         if (!IsDisposed && _web.CoreWebView2 != null) _web.CoreWebView2.PostWebMessageAsJson(reply);
+    }
+
+    // ------------------------------------------------------------------ Window hang log
+    private long _beat = Environment.TickCount64;
+    private System.Windows.Forms.Timer? _beatTimer;
+    private Thread? _watch;
+    private bool _hangReported;
+
+    /// <summary>
+    /// The window thread writes a heartbeat every second; a second thread notices when it stays away. That is the only trace
+    /// a "frozen" window leaves: Windows records nothing for it. The log says which bridge calls were running.
+    /// </summary>
+    private void StartHangWatch()
+    {
+        if (_beatTimer != null) return;
+        _beatTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _beatTimer.Tick += (_, _) => Interlocked.Exchange(ref _beat, Environment.TickCount64);
+        _beatTimer.Start();
+        _watch = new Thread(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(3000);
+                CheckBeat();
+            }
+        }) { IsBackground = true, Name = "window hang watch" };
+        _watch.Start();
+    }
+
+    private void CheckBeat()
+    {
+        {
+            var silent = Environment.TickCount64 - Interlocked.Read(ref _beat);
+            if (silent > 8000 && !_hangReported)
+            {
+                _hangReported = true;
+                string busy;
+                try { busy = _bridge.DescribeBusy(); } catch (Exception) { busy = "(bridge not readable)"; }
+                ThreadPool.GetAvailableThreads(out var workers, out _);
+                ThreadPool.GetMinThreads(out var minWorkers, out _);
+                CrashLog.Write($"The window has not answered for {silent / 1000} s", null,
+                    $"{busy}; free pool threads {workers}, pool threads in use {ThreadPool.ThreadCount}, minimum {minWorkers}; memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB");
+            }
+            else if (silent < 2000 && _hangReported)
+            {
+                _hangReported = false;
+                CrashLog.Write("The window answers again");
+            }
+        }
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

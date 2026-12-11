@@ -85,7 +85,15 @@ internal sealed class LazyFileDrop : DataObject
         Cursor.Current = Cursors.WaitCursor;
         try
         {
-            _files = _materialize().ToArray();
+            // The download runs in the background; meanwhile the window keeps handling messages (otherwise Windows calls
+            // it "not responding" after five seconds, and a big folder takes longer than that).
+            var download = Task.Run(() => _materialize().ToArray());
+            while (!download.IsCompleted)
+            {
+                Application.DoEvents();
+                Thread.Sleep(15);
+            }
+            _files = download.GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
