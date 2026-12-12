@@ -18,7 +18,18 @@ public sealed partial class MainForm
     private int _smokeId;
     private readonly List<(string Name, bool Ok, string Detail)> _checks = new();
 
-    private void Check(string name, bool ok, string detail = "") => _checks.Add((name, ok, detail));
+    private void Check(string name, bool ok, string detail = "")
+    {
+        _checks.Add((name, ok, detail));
+        Progress((ok ? "OK   " : "FAIL ") + name);
+    }
+
+    /// <summary>Written at once (the report only at the end): when the test hangs, the last line says where.</summary>
+    private void Progress(string line)
+    {
+        try { File.AppendAllText(Path.Combine(_smokeDir!, "progress.log"), $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}"); }
+        catch { /* only a help for finding a hang */ }
+    }
 
     private async Task<string> Js(string script) => await _web.CoreWebView2.ExecuteScriptAsync(script);
 
@@ -442,22 +453,34 @@ public sealed partial class MainForm
             Check("RDP: closing while connecting", false, ex.Message);
         }
 
+        Progress("-> 8d");
         // 8d. Lock the vault while an RDP session still tries to connect to a server that does not answer: the window must not freeze
         // (it did: every RDP control is closed on locking, and the close of a connecting control blocks the interface thread)
         try
         {
-            var rdp3 = await Call("servers.save", new { name = "smoke-rdp3", host = "10.255.255.1", port = 3389, protocol = "rdp", username = "admin", password = "x" });
-            await Call("rdp.open", new { sessionId = "smoke-rdp-3", serverId = rdp3.GetProperty("id").GetString(), x = 0, y = 100, w = 800, h = 500 });
+            async Task<T> Limited<T>(string what, Task<T> task)
+            {
+                Progress("   " + what + " ...");
+                if (await Task.WhenAny(task, Task.Delay(20000)) != task)
+                {
+                    Progress($"   {what} DID NOT FINISH in 20 s; {_bridge.DescribeBusy()}");
+                    throw new TimeoutException(what);
+                }
+                Progress("   " + what + " done");
+                return await task;
+            }
+            var rdp3 = await Limited("servers.save", Call("servers.save", new { name = "smoke-rdp3", host = "10.255.255.1", port = 3389, protocol = "rdp", username = "admin", password = "x" }));
+            await Limited("rdp.open", Call("rdp.open", new { sessionId = "smoke-rdp-3", serverId = rdp3.GetProperty("id").GetString(), x = 0, y = 100, w = 800, h = 500 }));
             await Task.Delay(1500);
             var lockTimer = System.Diagnostics.Stopwatch.StartNew();
             var locking = Task.Run(() => Call("vault.lock")); // like the window: the bridge runs on a pool thread
             await Task.Delay(50);
             var ping = System.Diagnostics.Stopwatch.StartNew();
-            var pong = new TaskCompletionSource();
-            BeginInvoke(() => pong.SetResult());
-            await pong.Task;
+            var pong = new TaskCompletionSource<bool>();
+            BeginInvoke(() => pong.SetResult(true));
+            await Limited("window answers", pong.Task);
             var frozenMs = ping.ElapsedMilliseconds;
-            await locking;
+            await Limited("vault.lock", locking);
             Check("Locking the vault with an RDP session that is still connecting does not freeze the window", frozenMs < 1500 && lockTimer.ElapsedMilliseconds < 4000,
                 $"window answered after {frozenMs} ms, lock took {lockTimer.ElapsedMilliseconds} ms ({_rdp.LastCloseTimings})");
             await Call("vault.unlock", new { password = "smoke-test-pw-2" });
@@ -467,6 +490,7 @@ public sealed partial class MainForm
             Check("Locking the vault with a connecting RDP session", false, ex.Message);
         }
 
+        Progress("-> 8e");
         // 8e. A frozen window leaves a trace: block the window thread on purpose and look for the entry in crash.log
         try
         {
@@ -483,6 +507,7 @@ public sealed partial class MainForm
             Check("A window that stops answering is written to crash.log", false, ex.Message);
         }
 
+        Progress("-> 9");
         // 9. Back, the window stays usable
         await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
         Check("Back to the hosts view", await WaitFor("document.querySelector('.searchbar')"));

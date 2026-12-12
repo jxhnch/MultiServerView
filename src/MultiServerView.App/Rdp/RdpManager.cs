@@ -21,6 +21,8 @@ internal sealed class RdpManager : IRdpController, IDisposable
     private readonly Func<AppSettings> _settings;
     private readonly Dictionary<string, RdpSession> _sessions = new();
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 500 };
+    /// <summary>Closed by the user but still trying to connect: invisible, freed when the attempt is over (see CloseCore).</summary>
+    private readonly List<RdpSession> _closing = new();
     private bool _suspended;
 
     /// <summary>Measurements of the last close (for the self-test).</summary>
@@ -71,8 +73,7 @@ internal sealed class RdpManager : IRdpController, IDisposable
     public void CloseAll() =>
         OnUi(() =>
         {
-            // no clean Disconnect() here: it waits for the server, and this runs on the window thread (like in Dispose)
-            foreach (var id in _sessions.Keys.ToList()) CloseCore(id, disconnect: false);
+            foreach (var id in _sessions.Keys.ToList()) CloseCore(id);
         });
 
     public void SetSuspended(bool suspended) =>
@@ -216,6 +217,26 @@ internal sealed class RdpManager : IRdpController, IDisposable
         if (!_sessions.Remove(id, out var s)) return;
         s.ResizeTimer?.Stop();
         s.ResizeTimer?.Dispose();
+        // A control that still tries to connect to a server that does not answer (VM off, wrong address) cannot be closed:
+        // Disconnect() and Dispose() wait until the attempt gives up, tens of seconds, and the caller (closing a tab, locking
+        // the vault) waits with it. So it only disappears from the screen now and is freed by Poll() when the attempt is over.
+        if (!_disposed && IsConnecting(s))
+        {
+            s.Host.Visible = false;
+            _closing.Add(s);
+            return;
+        }
+        FinishClose(s, disconnect);
+    }
+
+    private static bool IsConnecting(RdpSession s)
+    {
+        try { return Convert.ToInt32(s.Ocx.Connected) == 2; }
+        catch { return false; }
+    }
+
+    private void FinishClose(RdpSession s, bool disconnect)
+    {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         if (disconnect) Try(() => { if (Convert.ToInt32(s.Ocx.Connected) != 0) s.Ocx.Disconnect(); });
         var tDisconnect = sw.ElapsedMilliseconds;
@@ -227,6 +248,13 @@ internal sealed class RdpManager : IRdpController, IDisposable
 
     private void Poll()
     {
+        foreach (var s in _closing.ToList())
+        {
+            if (IsConnecting(s)) continue;
+            _closing.Remove(s);
+            FinishClose(s, disconnect: true);
+        }
+
         foreach (var s in _sessions.Values.ToList())
         {
             int state;

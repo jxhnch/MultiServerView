@@ -76,7 +76,12 @@ jobs:
           $out = (Resolve-Path smoke).Path
           $p = Start-Process -FilePath .\publish\MultiServerView.exe -ArgumentList '--smoke', $out -PassThru
           $null = $p.Handle
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); if (Test-Path "$out\report.txt") { Get-Content "$out\report.txt" }; exit 1 }
+          if (-not $p.WaitForExit(240000)) {
+            $p.Kill()
+            Write-Host "Self-test did not finish in 240 s. Last steps (progress.log), then crash.log and exit.log:"
+            foreach ($f in 'progress.log', 'data\crash.log', 'exit.log', 'report.txt') { if (Test-Path "$out\$f") { Write-Host "--- $f"; Get-Content "$out\$f" -Tail 60 } }
+            exit 1
+          }
           if (Test-Path "$out\report.txt") { Get-Content "$out\report.txt" }
           exit $p.ExitCode
 
