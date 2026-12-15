@@ -80,6 +80,14 @@ internal sealed class DokanRemoteDrive : IRemoteDrive
     private string FreeLetter()
     {
         var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+        for (var c = 'A'; c <= 'Z'; c++)
+            if (Directory.Exists(c + ":\\") || File.Exists(c + ":\\")) used.Add(c);
+        using (var network = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Network"))
+            foreach (var name in network?.GetSubKeyNames() ?? [])
+                if (name.Length == 1) used.Add(char.ToUpperInvariant(name[0]));
+        using (var devices = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\MountedDevices"))
+            foreach (var name in devices?.GetValueNames() ?? [])
+                if (name.StartsWith("\\DosDevices\\", StringComparison.OrdinalIgnoreCase) && name.Length == 14) used.Add(char.ToUpperInvariant(name[12]));
         foreach (var m in _mounts.Values) used.Add(m.Letter[0]);
         for (var c = 'Z'; c >= 'D'; c--)
             if (!used.Contains(c)) return c.ToString();

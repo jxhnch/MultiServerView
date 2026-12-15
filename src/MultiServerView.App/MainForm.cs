@@ -225,6 +225,13 @@ public sealed partial class MainForm : Form
             {
                 if (!IsAllowedUiOrigin(args.Uri, devUrl)) args.Cancel = true;
             };
+            if (_smokeDir == null)
+                core.NavigationCompleted += (_, _) =>
+                {
+                    if (IsDisposed || !_web.IsHandleCreated) return;
+                    _web.Focus();
+                    _ = core.ExecuteScriptAsync("setTimeout(()=>document.querySelector('input[type=password]')?.focus(),150)");
+                };
             if (_smokeDir != null)
                 core.NavigationCompleted += (_, _) =>
                 {
