@@ -36,6 +36,8 @@ public sealed partial class SftpSession : IDisposable
 
     private SftpClient Client => _client ?? throw new InvalidOperationException("The SFTP connection is not open.");
 
+    public SftpClient RawClient => Client;
+
     /// <summary>True while the underlying SFTP client and any jump tunnel remain connected.</summary>
     public bool IsConnected => _client?.IsConnected == true && (_tunnel == null || _tunnel.IsConnected);
 

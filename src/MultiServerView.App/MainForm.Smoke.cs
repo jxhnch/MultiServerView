@@ -187,6 +187,106 @@ public sealed partial class MainForm
 
     private static string B64(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
 
+    private async Task SmokeDriveAsync()
+    {
+        var cfg = Environment.GetEnvironmentVariable("MSV_SMOKE_DRIVE");
+        if (string.IsNullOrWhiteSpace(cfg)) return;
+        var parts = cfg.Split(':', 4);
+        var (host, port, user, pass) = (parts[0], int.Parse(parts[1]), parts[2], parts[3]);
+        Progress("-> drive");
+        try
+        {
+            var target = await Call("servers.save", new { name = "smoke-drive", host, port, protocol = "ssh", username = user, password = pass });
+            var id = target.GetProperty("id").GetString()!;
+            var home = (await Call("sftp.open", new { sessionId = "smoke-drive-1", serverId = id })).GetProperty("home").GetString()!;
+            var info = await Call("sftp.mountInfo", new { sessionId = "smoke-drive-1" });
+            if (!info.GetProperty("available").GetBoolean())
+            {
+                Check("Drive: skipped (the Dokan driver is not installed on this PC)", true);
+                return;
+            }
+            var work = home.TrimEnd('/') + "/msv-drive-test";
+            try { await Call("sftp.delete", new { sessionId = "smoke-drive-1", path = work }); } catch { }
+            await Call("sftp.mkdir", new { sessionId = "smoke-drive-1", path = work });
+
+            var mounted = await Call("sftp.mount", new { sessionId = "smoke-drive-1", label = "smoke", path = work, noOpen = true });
+            var root = mounted.GetProperty("drive").GetString()!;
+            var dir = root + work.TrimStart('/').Replace('/', '\\');
+            Check("Drive: mounted as a drive letter", Directory.Exists(dir), dir);
+
+            var results = await Task.Run(() =>
+            {
+                var notes = new List<string>();
+                bool Step(string name, Func<bool> action)
+                {
+                    try
+                    {
+                        var ok = action();
+                        if (!ok) notes.Add("FAILED: " + name);
+                        return ok;
+                    }
+                    catch (Exception ex)
+                    {
+                        notes.Add($"FAILED: {name}: {ex.GetType().Name} {ex.Message}");
+                        return false;
+                    }
+                }
+                var file = Path.Combine(dir, "hello.txt");
+                Step("write a small file", () => { File.WriteAllText(file, "hello from windows"); return File.Exists(file); });
+                Step("read it back", () => File.ReadAllText(file) == "hello from windows");
+                Step("file size", () => new FileInfo(file).Length == 18);
+                Step("overwrite with a shorter text", () => { File.WriteAllText(file, "short"); return File.ReadAllText(file) == "short"; });
+                Step("append", () => { File.AppendAllText(file, "+more"); return File.ReadAllText(file) == "short+more"; });
+                var big = new byte[6 * 1024 * 1024 + 123];
+                new Random(7).NextBytes(big);
+                var bigFile = Path.Combine(dir, "big.bin");
+                Step("write a 6 MB file", () => { File.WriteAllBytes(bigFile, big); return new FileInfo(bigFile).Length == big.Length; });
+                Step("read it back identical", () => File.ReadAllBytes(bigFile).AsSpan().SequenceEqual(big));
+                Step("read from the middle", () =>
+                {
+                    using var s = new FileStream(bigFile, FileMode.Open, FileAccess.Read);
+                    s.Seek(3_000_000, SeekOrigin.Begin);
+                    var part = new byte[1000];
+                    var n = s.Read(part, 0, part.Length);
+                    return n == 1000 && part.AsSpan().SequenceEqual(big.AsSpan(3_000_000, 1000));
+                });
+                var sub = Path.Combine(dir, "folder one");
+                Step("create a folder", () => { Directory.CreateDirectory(sub); return Directory.Exists(sub); });
+                Step("move a file into it", () => { File.Move(file, Path.Combine(sub, "moved.txt")); return File.ReadAllText(Path.Combine(sub, "moved.txt")) == "short+more" && !File.Exists(file); });
+                Step("rename a folder", () => { Directory.Move(sub, Path.Combine(dir, "folder two")); return Directory.Exists(Path.Combine(dir, "folder two")) && !Directory.Exists(sub); });
+                Step("list", () =>
+                {
+                    var names = new DirectoryInfo(dir).GetFileSystemInfos().Select(i => i.Name).OrderBy(n => n).ToList();
+                    return names.SequenceEqual(new[] { "big.bin", "folder two" });
+                });
+                Step("delete a file", () => { File.Delete(bigFile); return !File.Exists(bigFile); });
+                Step("a folder with content cannot be removed", () =>
+                {
+                    try { Directory.Delete(Path.Combine(dir, "folder two")); return false; }
+                    catch (IOException) { return true; }
+                });
+                Step("delete a folder tree", () => { Directory.Delete(Path.Combine(dir, "folder two"), true); return !Directory.Exists(Path.Combine(dir, "folder two")); });
+                Step("missing file is reported", () => !File.Exists(Path.Combine(dir, "nothing.txt")));
+                return notes;
+            });
+            Check("Drive: files and folders behave like on a local disk", results.Count == 0, string.Join(" | ", results));
+
+            await Call("sftp.writeText", new { sessionId = "smoke-drive-1", path = work + "/from-server.txt", content = "made on the server", lineEnding = "\n", bom = false, expectedModified = 0, expectedSize = 0, force = true });
+            await Task.Delay(5000);
+            Check("Drive: sees a file that appeared on the server", File.Exists(Path.Combine(dir, "from-server.txt")));
+
+            await Call("sftp.unmount", new { sessionId = "smoke-drive-1" });
+            await Task.Delay(800);
+            Check("Drive: unmounted", !Directory.Exists(root));
+            try { await Call("sftp.delete", new { sessionId = "smoke-drive-1", path = work }); } catch { }
+            await Call("sftp.close", new { sessionId = "smoke-drive-1" });
+        }
+        catch (Exception ex)
+        {
+            Check("Drive: " + ex.Message, false);
+        }
+    }
+
     private async Task SmokeSshAsync()
     {
         var cfg = Environment.GetEnvironmentVariable("MSV_SMOKE_SSH");
@@ -436,6 +536,7 @@ public sealed partial class MainForm
 
         // 8b. Real SSH server (OpenSSH on Windows): terminal, SFTP, jump host, port forwarding through the complete C# layer
         await SmokeSshAsync();
+        await SmokeDriveAsync();
 
         // 8c. Close the RDP control while it is still connecting (typical case: closing the tab too early) - how long does the interface block?
         try
