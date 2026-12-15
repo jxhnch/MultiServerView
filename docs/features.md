@@ -64,7 +64,7 @@ A two-pane file browser in the style of WinSCP. The left pane works on your PC t
 
 ## Organizing hosts
 
-- **Workspaces:** one section per customer, teacher, project or lab, so you never stare at hundreds of hosts at once.
+- **Workspaces:** one section per customer, teacher, project or lab, so you never stare at hundreds of hosts at once. Drag a workspace tab to rearrange the tabs; the order is saved in the vault, synced, and also used by the "All" view and by `msv`.
 - **Quick switcher:** `Ctrl+K`, a search bar that also understands `ssh user@host`. Plus tabs, favorites, groups, OS logos, and a light and dark theme that follows your system unless you choose one.
 - **Identities, keys and snippets:** reuse credentials across hosts, generate SSH keys, install the public key on a server with one click, and export a key as a file (the private key in OpenSSH format, or the `.pub` line) for ssh, Git or other programs. Snippets can contain `{{variables}}` that ask for values when you run them.
 - **Groups in your order:** drag a group by its heading to move the whole group. `msv` lists them in the same order.

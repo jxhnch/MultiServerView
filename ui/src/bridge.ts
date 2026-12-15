@@ -521,6 +521,10 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return { saved: true, path: `C:\\Users\\demo\\${params.part === 'private' ? 'id_demo' : 'id_demo.pub'}` };
     case 'proxmox.refreshIps':
       return { updated: 0, stillWithout: 0 };
+    case 'workspaces.list':
+      return [];
+    case 'workspaces.reorder':
+      return null;
     case 'knownhosts.import':
       return { added: 0, alreadyKnown: 0, conflicts: 0, skipped: 0, hashed: 0 };
     case 'ssh.showRecordFolder':
@@ -1074,6 +1078,8 @@ export const api = {
   /** The user's order of the sections of the host list. */
   groupsList: () => call<string[]>('groups.list'),
   groupsReorder: (keys: string[]) => call<void>('groups.reorder', { keys }),
+  workspacesList: () => call<string[]>('workspaces.list'),
+  workspacesReorder: (names: string[]) => call<void>('workspaces.reorder', { names }),
   /** Puts hosts into a group; workspace undefined = each stays in its own, order = the target section's new order. */
   serversPlace: (ids: string[], workspace: string | undefined, group: string, order: string[] = []) =>
     call<number>('servers.place', { ids, setWorkspace: workspace !== undefined, workspace: workspace ?? '', group, order }),

@@ -27,7 +27,7 @@ interface Spot {
   index: number;
 }
 
-type Drag = { kind: 'host'; ids: string[] } | { kind: 'group'; key: string };
+type Drag = { kind: 'host'; ids: string[] } | { kind: 'group'; key: string } | { kind: 'workspace'; name: string };
 
 /** Termius style: search bar on top, plain cards below ("ssh, root"). */
 export function HostsPage({
@@ -59,6 +59,7 @@ export function HostsPage({
   groupOrder,
   onGroupOrder,
   onPlace,
+  onWorkspaceOrder,
   onBulkLogin,
   onDeleteMany,
   shells,
@@ -80,6 +81,7 @@ export function HostsPage({
   onGroupOrder: (keys: string[]) => void;
   /** Move hosts into a group; workspace undefined = each keeps its own, order = new order of the target section ([] = by name). */
   onPlace: (list: Server[], workspace: string | undefined, group: string, order: string[]) => Promise<unknown> | void;
+  onWorkspaceOrder: (names: string[]) => void;
   onBulkLogin: (list: Server[], login: BulkLogin) => void;
   onDeleteMany: (list: Server[]) => Promise<boolean>;
   servers: Server[];
@@ -145,6 +147,10 @@ export function HostsPage({
     return [...scope].sort(byPlace);
   }, [servers, q, workspace]);
   const showWorkspace = !workspace || q.length > 0;
+  const [wsSpot, setWsSpot] = useState<string[] | null>(null);
+  const wsBarRef = useRef<HTMLDivElement>(null);
+  useFlip(wsBarRef);
+  const shownWorkspaces = wsSpot ?? workspaces;
   const countOf = (w: string) => servers.filter((s) => s.workspace === w).length;
 
   // Groups work like folders; without groups, "Hosts" is shown above.
@@ -164,6 +170,7 @@ export function HostsPage({
     const label = (p: { ws: string; group: string }) =>
       p.ws && p.group ? `${p.ws} · ${p.group}` : p.ws || p.group || (hasWorkspaces ? 'No workspace' : hasGroups ? 'No group' : 'Hosts');
     const rank = (p: { ws: string; group: string }) => (p.ws === '' && p.group === '' ? 1 : 0);
+    const wsRank = (ws: string) => (ws === '' ? -1 : workspaces.indexOf(ws) < 0 ? workspaces.length : workspaces.indexOf(ws));
     const place = (p: { key: string }) => {
       const i = groupOrder.indexOf(p.key);
       return i < 0 ? groupOrder.length : i;
@@ -171,10 +178,10 @@ export function HostsPage({
     return parts
       .sort(
         (a, b) =>
-          Number(a.key === LOOSE) - Number(b.key === LOOSE) || place(a) - place(b) || rank(a) - rank(b) || a.ws.localeCompare(b.ws) || a.group.localeCompare(b.group),
+          Number(a.key === LOOSE) - Number(b.key === LOOSE) || place(a) - place(b) || rank(a) - rank(b) || wsRank(a.ws) - wsRank(b.ws) || a.ws.localeCompare(b.ws) || a.group.localeCompare(b.group),
       )
       .map((p) => ({ ...p, name: label(p) }));
-  }, [filtered, showWorkspace, groupOrder]);
+  }, [filtered, showWorkspace, groupOrder, workspaces]);
 
   // Which of the listed hosts answer: checked while the list is on screen, then once a minute.
   const [showStatus, setShowStatus] = useState(() => getUiSettings().hostStatus);
@@ -351,6 +358,38 @@ export function HostsPage({
     });
   }
 
+  function startWorkspaceDrag(down: React.PointerEvent<HTMLElement>, name: string) {
+    const start = workspaces;
+    let now = start;
+    let settledAt = 0;
+    const finish = () => {
+      setDrag(null);
+      setWsSpot(null);
+    };
+    pointerDrag(down, down.currentTarget, {
+      onStart: () => {
+        setDrag({ kind: 'workspace', name });
+        settledAt = performance.now() + 250;
+      },
+      onOver: (hit, _x, _y, final) => {
+        if (!final && performance.now() < settledAt) return false;
+        const target = hit?.closest<HTMLElement>('[data-wstab]')?.dataset.wstab;
+        if (target === undefined || target === name || !now.includes(target)) return;
+        const next = now.filter((w) => w !== name);
+        next.splice(now.indexOf(target), 0, name);
+        now = next;
+        settledAt = performance.now() + 200;
+        setWsSpot(next);
+      },
+      onDrop: () => {
+        if (now.join('\u001f') !== start.join('\u001f')) onWorkspaceOrder(now);
+        finish();
+      },
+      onCancel: finish,
+      landing: () => wsBarRef.current?.querySelector(`[data-wstab="${CSS.escape(name)}"]`) ?? null,
+    });
+  }
+
   const dropZone = (id: '+' | '-', text: string) => (
     <div className={'new-group-zone' + (over === id ? ' over' : '')} data-zone={id}>
       {text}
@@ -393,7 +432,7 @@ export function HostsPage({
         </button>
       </div>
 
-      <div className="toolbar ws-bar">
+      <div className="toolbar ws-bar" ref={wsBarRef}>
         <button
           className={'tool' + (!workspace ? ' on' : '') + (over === 'ws:' ? ' drop' : '')}
           onClick={() => onWorkspace('')}
@@ -402,17 +441,20 @@ export function HostsPage({
         >
           All <span className="ws-count">{servers.length}</span>
         </button>
-        {workspaces.map((w) => (
+        {shownWorkspaces.map((w) => (
           <button
             key={w}
-            className={'tool' + (workspace === w ? ' on' : '') + (over === 'ws:' + w ? ' drop' : '')}
+            className={'tool' + (workspace === w ? ' on' : '') + (over === 'ws:' + w ? ' drop' : '') + (drag?.kind === 'workspace' && drag.name === w ? ' placeholder' : '')}
+            data-wstab={w}
+            data-flip={'w:' + w}
+            onPointerDown={(e) => startWorkspaceDrag(e, w)}
             onClick={() => onWorkspace(w)}
             onContextMenu={(e) => {
               e.preventDefault();
               setWsMenu({ x: e.clientX, y: e.clientY, name: w });
             }}
             data-zone={'ws:' + w}
-            title="Right-click: rename or dissolve · drag hosts here to move them"
+            title="Drag the tab to rearrange · right-click: rename or dissolve · drag hosts here to move them"
           >
             {w} <span className="ws-count">{countOf(w)}</span>
           </button>

@@ -223,6 +223,11 @@ public sealed class Bridge : IDisposable
             case "groups.reorder":
                 _vault.SetGroupOrder(Strings(p, "keys"));
                 return null;
+            case "workspaces.list":
+                return _vault.ListWorkspaceOrder();
+            case "workspaces.reorder":
+                _vault.SetWorkspaceOrder(Strings(p, "names"));
+                return null;
             case "servers.place":
             {
                 var order = Strings(p, "order").ToList();

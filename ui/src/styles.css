@@ -3023,3 +3023,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
     opacity: 0.35;
   }
 }
+
+.toolbar.ws-bar { position: relative; }
+.toolbar.ws-bar .tool { touch-action: none; user-select: none; }
+.toolbar.ws-bar .tool.placeholder { border: 2px dashed var(--accent); background: var(--accent-soft); }
+.toolbar.ws-bar .tool.placeholder > * { visibility: hidden; }

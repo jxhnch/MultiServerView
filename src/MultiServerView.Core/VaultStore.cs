@@ -177,6 +177,7 @@ public sealed class VaultStore
             data.Proxmox.Clear();
             data.KnownHosts.Clear();
             data.GroupOrder.Clear();
+            data.WorkspaceOrder.Clear();
             Save();
         }
         Changed?.Invoke();
@@ -387,6 +388,43 @@ public sealed class VaultStore
     public IReadOnlyList<string> ListGroupOrder()
     {
         lock (_gate) return Data().GroupOrder.ToList();
+    }
+
+    public IReadOnlyList<string> ListWorkspaceOrder()
+    {
+        lock (_gate) return Data().WorkspaceOrder.ToList();
+    }
+
+    public void SetWorkspaceOrder(IEnumerable<string> names)
+    {
+        var wanted = names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        lock (_gate)
+        {
+            var data = Data();
+            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < wanted.Count; i++) rank[wanted[i]] = i;
+            int Rank(string workspace) => workspace.Length == 0 ? -1 : rank.TryGetValue(workspace, out var r) ? r : int.MaxValue;
+
+            var places = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < data.GroupOrder.Count; i++) places.TryAdd(data.GroupOrder[i], i);
+            var loose = HostOrder.SectionKey("", "");
+
+            var keys = data.Servers
+                .Select(s => (Key: HostOrder.SectionKey(s.Workspace, s.Group), s.Workspace))
+                .Where(x => x.Key != loose)
+                .DistinctBy(x => x.Key)
+                .OrderBy(x => places.TryGetValue(x.Key, out var p) ? p : int.MaxValue)
+                .ThenBy(x => x.Key, StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(x => Rank(x.Workspace))
+                .Select(x => x.Key)
+                .ToList();
+
+            if (data.WorkspaceOrder.SequenceEqual(wanted) && data.GroupOrder.SequenceEqual(keys)) return;
+            data.WorkspaceOrder = wanted;
+            data.GroupOrder = keys;
+            Save();
+        }
+        Changed?.Invoke();
     }
 
     /// <summary>Saves the user's order of the sections of the host list.</summary>

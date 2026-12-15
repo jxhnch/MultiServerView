@@ -16,6 +16,8 @@ public sealed class VaultData
     /// <summary>The user's order of the sections of the host list (see <see cref="HostOrder.SectionKey"/>); empty = by name.</summary>
     public List<string> GroupOrder { get; set; } = new();
 
+    public List<string> WorkspaceOrder { get; set; } = new();
+
     /// <summary>"host:port" -> SHA256-Fingerprint (Trust on first use).</summary>
     public Dictionary<string, string> KnownHosts { get; set; } = new();
 
@@ -61,6 +63,7 @@ public static class VaultMerge
 
         // a list as a whole: the synced state wins when it has one
         result.GroupOrder = b.GroupOrder.Count > 0 ? b.GroupOrder : a.GroupOrder;
+        result.WorkspaceOrder = b.WorkspaceOrder.Count > 0 ? b.WorkspaceOrder : a.WorkspaceOrder;
 
         foreach (var src in new[] { a.KnownHosts, b.KnownHosts })
             foreach (var (host, fp) in src)

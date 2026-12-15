@@ -83,6 +83,7 @@ export function App() {
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
+  const [workspaceOrder, setWorkspaceOrder] = useState<string[]>([]);
   const [sourceInfo, setSourceInfo] = useState<SourceInfo | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatus>({ kind: 'local', state: 'local', message: '' });
   const [conflictHidden, setConflictHidden] = useState(false);
@@ -118,10 +119,13 @@ export function App() {
   useEffect(() => {
     void api.shellList().then(setShells).catch(() => undefined);
   }, []);
-  const workspaces = useMemo(
-    () => [...new Set([...servers.map((s) => s.workspace).filter(Boolean), ...localWorkspaces])].sort((a, b) => a.localeCompare(b)),
-    [servers, localWorkspaces],
-  );
+  const workspaces = useMemo(() => {
+    const rank = (w: string) => {
+      const i = workspaceOrder.indexOf(w);
+      return i < 0 ? workspaceOrder.length : i;
+    };
+    return [...new Set([...servers.map((s) => s.workspace).filter(Boolean), ...localWorkspaces])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  }, [servers, localWorkspaces, workspaceOrder]);
   const activeWorkspace = workspaces.includes(workspace) ? workspace : '';
   const groups = useMemo(() => [...new Set(servers.map((s) => s.group).filter(Boolean))].sort(), [servers]);
   const openServerIds = useMemo(() => new Set(tabs.map((t) => t.serverId)), [tabs]);
@@ -150,8 +154,9 @@ export function App() {
 
   // ---------------------------------------------------------------- Loading
   const refresh = useCallback(async () => {
-    const [s, k, ids, src, order] = await Promise.all([api.serversList(), api.keysList(), api.identitiesList(), api.sourceGet(), api.groupsList()]);
+    const [s, k, ids, src, order, wsOrder] = await Promise.all([api.serversList(), api.keysList(), api.identitiesList(), api.sourceGet(), api.groupsList(), api.workspacesList()]);
     setGroupOrder(order);
+    setWorkspaceOrder(wsOrder);
     setServers(s);
     setKeys(k);
     setIdentities(ids);
@@ -808,6 +813,17 @@ export function App() {
     }
   }
 
+  async function reorderWorkspaces(names: string[]) {
+    setWorkspaceOrder(names);
+    try {
+      await api.workspacesReorder(names);
+      setGroupOrder(await api.groupsList());
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setWorkspaceOrder(await api.workspacesList());
+    }
+  }
+
   async function reorderHosts(ids: string[], reset = false) {
     try {
       await api.serversReorder(ids, reset);
@@ -851,6 +867,7 @@ export function App() {
     if (groupOrder.some((k) => k.startsWith(sectionKey(from, ''))))
       await saveGroupOrder(groupOrder.map((k) => (k.startsWith(sectionKey(from, '')) ? sectionKey(n, k.slice(from.length + 1)) : k)));
     rememberWorkspaces(localWorkspaces.filter((w) => w !== from && w !== n).concat(n));
+    if (workspaceOrder.includes(from)) await reorderWorkspaces(workspaceOrder.map((w) => (w === from ? n : w)));
     if (activeWorkspace === from) setWorkspace(n);
     toast(`Workspace "${from}" is now called "${n}"`);
   }
@@ -1169,6 +1186,7 @@ export function App() {
                   onWorkspace={setWorkspace}
                   onCreateWorkspace={createWorkspace}
                   onRenameWorkspace={(from, to) => void renameWorkspace(from, to)}
+                  onWorkspaceOrder={(names) => void reorderWorkspaces(names)}
                   onDissolveWorkspace={(name) => void dissolveWorkspace(name)}
                   onMove={(list, target) => moveToWorkspace(list, target)}
                   keys={keys}
