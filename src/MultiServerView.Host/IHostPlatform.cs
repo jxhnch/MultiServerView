@@ -41,7 +41,7 @@ public interface IBrowserController
 /// <summary>Everything that differs between Windows and Linux. The bridge itself is the same on both.</summary>
 public interface IHostPlatform
 {
-    /// <summary>"windows" or "linux" (the UI adapts a few texts and the title bar).</summary>
+    /// <summary>"windows", "linux" or "macos" (the UI adapts a few texts and the title bar).</summary>
     string Name { get; }
 
     /// <summary>The app draws its own title bar and window buttons (Windows). Otherwise the system title bar is used.</summary>

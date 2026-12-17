@@ -295,8 +295,8 @@ export function App() {
           server = mcpDeps.current.serversById.get(String(args.serverId));
         }
         if (!server) throw new Error('Host not found.');
-        if (server.protocol === 'rdp' && (await getPlatform()).platform !== 'linux')
-          throw new Error('RDP screens can only be operated by AI tools in the Linux app for now (Windows uses the native RDP control). VNC hosts work on both systems; for RDP use terminals or files on the server instead.');
+        if (server.protocol === 'rdp' && (await getPlatform()).platform === 'windows')
+          throw new Error('RDP screens can only be operated by AI tools in the Linux and macOS apps for now (Windows uses the native RDP control). VNC hosts work on both systems; for RDP use terminals or files on the server instead.');
         const found = () => allScreens().find((h) => h.serverId === server.id && h.state() === 'connected');
         if (!found()) {
           await d.open(server, false, 'session');

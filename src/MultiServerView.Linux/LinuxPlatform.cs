@@ -8,9 +8,11 @@ using MultiServerView.Host;
 
 namespace MultiServerView.Linux;
 
-/// <summary>Linux: GTK/WebKit window (Photino), key file instead of DPAPI, xdg-open, trash, xfreerdp/Remmina.</summary>
+/// <summary>Linux: GTK/WebKit window (Photino), key file instead of DPAPI, xdg-open, trash, xfreerdp/Remmina. macOS: the same program with WKWebView, open, Finder trash and the Microsoft Remote Desktop app.</summary>
 internal sealed class LinuxPlatform : IHostPlatform
 {
+    private static readonly bool Mac = OperatingSystem.IsMacOS();
+
     private readonly Func<string, Task<string?>> _pickSavePath;
     private readonly Func<string, Task<string?>> _pickFolder;
     private readonly Func<string, bool> _window;
@@ -23,7 +25,7 @@ internal sealed class LinuxPlatform : IHostPlatform
         Secrets = new KeyFileProtector(Path.Combine(dataDir, "secret.key"));
     }
 
-    public string Name => "linux";
+    public string Name => Mac ? "macos" : "linux";
     public bool CustomTitleBar => false;
     public ISecretProtector Secrets { get; }
 
@@ -42,19 +44,42 @@ internal sealed class LinuxPlatform : IHostPlatform
             throw new InvalidOperationException("Only local files can be opened.");
         var full = Path.GetFullPath(path);
         if (!File.Exists(full)) throw new FileNotFoundException("File not found.", full);
-        Start("xdg-open", full);
+        Start(Mac ? "open" : "xdg-open", full);
     }
 
     public void RevealInFileManager(string path)
     {
         // most file managers cannot select a file from the command line: open its folder
         var full = Path.GetFullPath(path);
+        if (Mac)
+        {
+            if (Directory.Exists(full)) Start("open", full);
+            else Start("open", "-R", full);
+            return;
+        }
         var dir = Directory.Exists(full) ? full : Path.GetDirectoryName(full) ?? full;
         Start("xdg-open", dir);
     }
 
     public void MoveToTrash(IReadOnlyList<string> paths)
     {
+        if (Mac)
+        {
+            foreach (var p in paths)
+            {
+                var info = new ProcessStartInfo("/usr/bin/osascript") { UseShellExecute = false, RedirectStandardError = true };
+                foreach (var line in new[] { "on run argv", "tell application \"Finder\" to delete (POSIX file (item 1 of argv) as alias)", "end run" })
+                {
+                    info.ArgumentList.Add("-e");
+                    info.ArgumentList.Add(line);
+                }
+                info.ArgumentList.Add(Path.GetFullPath(p));
+                using var process = Process.Start(info)!;
+                process.WaitForExit();
+                if (process.ExitCode != 0) throw new IOException("Could not move to the trash: " + process.StandardError.ReadToEnd().Trim());
+            }
+            return;
+        }
         foreach (var tool in new[] { ("gio", "trash"), ("trash-put", "") })
         {
             if (Which(tool.Item1) == null) continue;
@@ -79,6 +104,19 @@ internal sealed class LinuxPlatform : IHostPlatform
         var port = server.Port is > 0 and <= 65535 ? server.Port : 3389;
         var hostForUrl = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
         var target = $"{hostForUrl}:{port}";
+        if (Mac)
+        {
+            var query = "full%20address=s:" + Uri.EscapeDataString(target) + (server.Username.Length > 0 ? "&username=s:" + Uri.EscapeDataString(server.Username) : "");
+            try
+            {
+                Start("open", "rdp://" + query);
+            }
+            catch (InvalidOperationException)
+            {
+                throw new InvalidOperationException("No RDP client found. Install \"Windows App\" (Microsoft Remote Desktop) from the App Store.");
+            }
+            return;
+        }
         foreach (var exe in new[] { "xfreerdp3", "xfreerdp", "wlfreerdp" })
             if (Which(exe) != null)
             {
@@ -100,7 +138,8 @@ internal sealed class LinuxPlatform : IHostPlatform
 
     public void StartTeamViewer(string id, string password)
     {
-        var exe = Which("teamviewer") ?? throw new InvalidOperationException("TeamViewer is not installed (https://www.teamviewer.com).");
+        var exe = (Mac && File.Exists("/Applications/TeamViewer.app/Contents/MacOS/TeamViewer") ? "/Applications/TeamViewer.app/Contents/MacOS/TeamViewer" : null)
+            ?? Which("teamviewer") ?? throw new InvalidOperationException("TeamViewer is not installed (https://www.teamviewer.com).");
         var info = new ProcessStartInfo(exe) { UseShellExecute = false };
         info.ArgumentList.Add("--id");
         info.ArgumentList.Add(id);
@@ -115,7 +154,7 @@ internal sealed class LinuxPlatform : IHostPlatform
     public IReadOnlyList<PuttySession>? ReadPuttySessions() => null;
 
     public Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null) =>
-        throw new InvalidOperationException("Linux updates come with the package or the AppImage. Download the new version from the releases page.");
+        throw new InvalidOperationException((Mac ? "macOS updates are installed by downloading the new version from the releases page." : "Linux updates come with the package or the AppImage. Download the new version from the releases page."));
 
     private static void Start(string exe, params string[] args)
     {

@@ -85,6 +85,29 @@ It is the same vault and UI, with these differences:
 
 `multiserverview --selftest <folder>` checks vault, vault sources, MCP and (with `MSV_SMOKE_SSH=host:port:user:password`) SSH/SFTP without opening a window.
 
+## macOS
+
+Download the `.dmg` (or `.zip`) for your Mac from the Releases page: **arm64** for Apple Silicon (M1 and newer), **x64** for Intel. Open the `.dmg` and drag *MultiServerView* into *Applications*.
+
+The app is only ad-hoc signed, not notarized by Apple (that needs a paid developer account). The first time, macOS says it cannot verify the app: **right click the app, choose Open, then Open again**. If macOS still refuses, run once in the Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MultiServerView.app
+```
+
+The command line tool `msv` is inside the app. To use it in any terminal:
+
+```bash
+sudo ln -s /Applications/MultiServerView.app/Contents/MacOS/msv /usr/local/bin/msv
+```
+
+It is the same app as on Linux (the system web view WKWebView instead of WebKitGTK), with these differences:
+
+- RDP is drawn inside the app; the *Open in external RDP client* action uses the Microsoft "Windows App" if it is installed.
+- Local terminals use zsh or bash. Files are moved to the Finder trash.
+- Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.
+- There is no in-app self-update and no SFTP-as-drive button. Download new versions from the Releases page.
+
 ## First start
 
 You create a **master password** with at least 8 characters. **There is no recovery:** if you forget it, nobody can open your vault.

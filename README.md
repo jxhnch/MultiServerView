@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/jxhnch/MultiServerView/releases/latest"><img src="https://img.shields.io/github/v/release/jxhnch/MultiServerView?style=flat-square&label=release&color=3b9bff" alt="Latest release"></a>
   <a href="https://github.com/jxhnch/MultiServerView/releases"><img src="https://img.shields.io/github/downloads/jxhnch/MultiServerView/total?style=flat-square&label=downloads&color=3b9bff" alt="Total downloads"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3b9bff?style=flat-square" alt="Platforms: Windows and Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b9bff?style=flat-square" alt="Platforms: Windows, Linux and macOS">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-source--available-1a2133?style=flat-square" alt="License: source-available"></a>
 </p>
 
@@ -115,6 +115,7 @@ Get the latest build from the **[Releases page](https://github.com/jxhnch/MultiS
 |---|---|
 | **Windows**, installer | `MultiServerView-Setup-<version>.exe` (no admin rights needed, updates itself on request) |
 | **Windows**, portable | `MultiServerView-<version>-portable-win-x64.zip` |
+| **macOS** (Apple Silicon or Intel) | `MultiServerView-<version>-macos-arm64.dmg` / `-macos-x64.dmg` (or `.zip`), see [macOS](docs/install.md#macos) |
 | **Debian / Ubuntu** | `.deb` |
 | **Fedora / RHEL-based** | `.rpm` |
 | **Other Linux** | `.AppImage` or `.tar.gz` |

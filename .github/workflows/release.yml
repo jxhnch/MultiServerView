@@ -203,9 +203,75 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - rid: osx-arm64
+            arch: arm64
+          - rid: osx-x64
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Version from tag
+        id: ver
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag format: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish app (${{ matrix.rid }}, self-contained)
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: dotnet publish src/MultiServerView.Linux -c Release -r ${{ matrix.rid }} --self-contained true "-p:Version=$VER" -o out/msv
+
+      - name: Publish msv (command line tool, ${{ matrix.rid }})
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: dotnet publish src/MultiServerView.Cli -c Release -r ${{ matrix.rid }} --self-contained true "-p:Version=$VER" -o out/msv
+
+      - name: Self-test (no window)
+        if: matrix.arch == 'arm64'
+        run: |
+          ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
+          ./out/msv/msv --version
+
+      - name: Build .app, .zip and .dmg
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: bash packaging/macos/build-app.sh out/msv "$VER" ${{ matrix.arch }} dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-files-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+
   release:
     # Only runs when all builds succeeded, so a release is never half finished.
-    needs: [windows, linux, arch]
+    needs: [windows, linux, arch, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -228,4 +294,4 @@ jobs:
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -la dist
           gh release create "$TAG_NAME" dist/* --title "$TAG_NAME" --generate-notes \
-            --notes 'Windows: the installer needs no admin rights, the ZIP is portable. SmartScreen may warn on first start because the files are not code-signed yet (More info, then Run anyway). Linux: .deb (Debian/Ubuntu), .rpm (Fedora/RHEL), .AppImage or .tar.gz, and multiserverview-bin-x86_64.pkg.tar.zst for Arch (install: pacman -U), see the README.'
+            --notes 'Windows: the installer needs no admin rights, the ZIP is portable. SmartScreen may warn on first start because the files are not code-signed yet (More info, then Run anyway). macOS: .dmg or .zip for Apple Silicon (arm64) and Intel (x64); the app is not notarized, so open it once with right click, Open (see the README). Linux: .deb (Debian/Ubuntu), .rpm (Fedora/RHEL), .AppImage or .tar.gz, and multiserverview-bin-x86_64.pkg.tar.zst for Arch (install: pacman -U), see the README.'

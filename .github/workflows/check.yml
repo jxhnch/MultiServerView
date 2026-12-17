@@ -1,6 +1,6 @@
 name: Check
 
-# Only for pull requests (and manual runs): tests on both systems, plus a build of the Windows and the Linux app.
+# Only for pull requests (and manual runs): tests on both systems, plus a build of the Windows, Linux and macOS app.
 # No artifacts and no installer. Pushes to main build nothing; releases are built by the Release workflow
 # when a version tag is pushed.
 
@@ -80,3 +80,39 @@ jobs:
         run: |
           ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
           ./out/msv/msv --version
+
+  macos-app:
+    name: macOS app builds, starts and is packaged
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Tests (Core, on macOS)
+        run: dotnet test tests/MultiServerView.Core.Tests -c Release
+      - name: Build UI (type check + bundle)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: Publish macOS app
+        run: dotnet publish src/MultiServerView.Linux -c Release -r osx-arm64 --self-contained true -o out/msv
+      - name: Publish msv (command line tool)
+        run: dotnet publish src/MultiServerView.Cli -c Release -r osx-arm64 --self-contained true -o out/msv
+      - name: Self-test (no window)
+        run: |
+          ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
+          ./out/msv/msv --version
+      - name: Build .app, .zip and .dmg
+        run: bash packaging/macos/build-app.sh out/msv 0.0.0 arm64 dist
+      - name: Start the packaged app once
+        run: |
+          unzip -q dist/MultiServerView-0.0.0-macos-arm64.zip -d unpacked
+          MSV_DATA_DIR="$RUNNER_TEMP/appdata" unpacked/MultiServerView.app/Contents/MacOS/multiserverview --selftest "$RUNNER_TEMP/selftest2"

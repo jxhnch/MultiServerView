@@ -980,7 +980,7 @@ export interface Rect {
 
 /** What differs between the Windows and the Linux app. */
 export interface PlatformInfo {
-  platform: 'windows' | 'linux' | 'browser';
+  platform: 'windows' | 'linux' | 'macos' | 'browser';
   /** The app draws its own title bar and window buttons (Windows); otherwise the system title bar is used. */
   customTitleBar: boolean;
   canSelfUpdate: boolean;

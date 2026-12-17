@@ -57,7 +57,7 @@ internal static class SelfTest
         try
         {
             var info = await Call("app.info");
-            Check("Platform is Linux with the system title bar", info.GetProperty("platform").GetString() == "linux" && !info.GetProperty("customTitleBar").GetBoolean());
+            Check("Platform is Linux or macOS with the system title bar", info.GetProperty("platform").GetString() == (OperatingSystem.IsMacOS() ? "macos" : "linux") && !info.GetProperty("customTitleBar").GetBoolean());
 
             await Call("vault.create", new { password = "selftest-password-1" });
             Check("Vault created", File.Exists(Path.Combine(data, "vault.msv")));

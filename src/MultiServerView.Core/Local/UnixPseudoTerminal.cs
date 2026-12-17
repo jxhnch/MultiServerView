@@ -11,15 +11,28 @@ namespace MultiServerView.Core.Local;
 /// </summary>
 internal sealed class UnixPseudoTerminal : IPseudoTerminal
 {
-    private const string LibC = "libc.so.6";
-    private const int ReadWrite = 0x2, NoControllingTty = 0x100, CloseOnExec = 0x80000;
-    private const short SpawnSetSigDefault = 0x04, SpawnSetSigMask = 0x08, SpawnSetSid = 0x80;
-    private const nuint SetWindowSize = 0x5414;
+    private const string LibC = "msv-libc";
+    private const int ReadWrite = 0x2;
+    private const short SpawnSetSigDefault = 0x04, SpawnSetSigMask = 0x08;
     private const int SigHup = 1, SigKill = 9;
+
+    private static readonly bool Mac = OperatingSystem.IsMacOS();
+    private static readonly int NoControllingTty = Mac ? 0x20000 : 0x100;
+    private static readonly int CloseOnExec = Mac ? 0x1000000 : 0x80000;
+    private static readonly short SpawnSetSid = Mac ? (short)0x400 : (short)0x80;
+    private static readonly nuint SetWindowSize = Mac ? 0x80087467u : 0x5414u;
+    private static readonly object PtsNameGate = new();
+
+    static UnixPseudoTerminal()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(UnixPseudoTerminal).Assembly, (name, _, _) =>
+            name == LibC ? NativeLibrary.Load(Mac ? "/usr/lib/libSystem.dylib" : "libc.so.6") : IntPtr.Zero);
+    }
 
     private readonly SafeFileHandle _master;
     private readonly int _pid;
     private volatile bool _exited;
+    private readonly string _slavePath;
 
     public Stream Input { get; }
     public Stream Output { get; }
@@ -30,12 +43,20 @@ internal sealed class UnixPseudoTerminal : IPseudoTerminal
         if (fd < 0) throw new InvalidOperationException("No terminal could be opened (posix_openpt).");
         _master = new SafeFileHandle(fd, ownsHandle: true);
         var name = new byte[256];
-        if (grantpt(fd) != 0 || unlockpt(fd) != 0 || ptsname_r(fd, name, (nuint)name.Length) != 0)
+        string? slave = null;
+        if (grantpt(fd) == 0 && unlockpt(fd) == 0)
+        {
+            if (Mac)
+                lock (PtsNameGate) slave = Marshal.PtrToStringUTF8(ptsname(fd));
+            else if (ptsname_r(fd, name, (nuint)name.Length) == 0)
+                slave = Encoding.UTF8.GetString(name, 0, Math.Max(0, Array.IndexOf(name, (byte)0)));
+        }
+        if (string.IsNullOrEmpty(slave))
         {
             _master.Dispose();
             throw new InvalidOperationException("No terminal could be opened (ptsname).");
         }
-        var slave = Encoding.UTF8.GetString(name, 0, Math.Max(0, Array.IndexOf(name, (byte)0)));
+        _slavePath = slave;
         Resize(columns, rows);
 
         // generously sized room for the opaque structures of the C library
@@ -57,7 +78,7 @@ internal sealed class UnixPseudoTerminal : IPseudoTerminal
             sigemptyset(noSignals);
             posix_spawnattr_setsigdefault(attributes, allSignals);
             posix_spawnattr_setsigmask(attributes, noSignals);
-            posix_spawnattr_setflags(attributes, SpawnSetSid | SpawnSetSigDefault | SpawnSetSigMask);
+            posix_spawnattr_setflags(attributes, (short)(SpawnSetSid | SpawnSetSigDefault | SpawnSetSigMask));
 
             var arguments = new List<string> { shell.Path };
             arguments.AddRange(shell.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -115,6 +136,11 @@ internal sealed class UnixPseudoTerminal : IPseudoTerminal
         {
             _master.DangerousAddRef(ref addedRef);
             if (_master.IsClosed || _master.IsInvalid) return;
+            if (Mac)
+            {
+                ResizeWithStty(columns, rows);
+                return;
+            }
             var size = new WindowSize { Rows = (ushort)rows, Columns = (ushort)columns };
             ioctl((int)_master.DangerousGetHandle(), SetWindowSize, ref size);
         }
@@ -125,6 +151,26 @@ internal sealed class UnixPseudoTerminal : IPseudoTerminal
         finally
         {
             if (addedRef) _master.DangerousRelease();
+        }
+    }
+
+    // ioctl takes variadic arguments, which Apple Silicon passes differently from a normal call: stty does it for us
+    private void ResizeWithStty(int columns, int rows)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("/bin/stty") { UseShellExecute = false, RedirectStandardError = true };
+        info.ArgumentList.Add("-f");
+        info.ArgumentList.Add(_slavePath);
+        info.ArgumentList.Add("rows");
+        info.ArgumentList.Add(Math.Clamp(rows, 1, 1000).ToString());
+        info.ArgumentList.Add("cols");
+        info.ArgumentList.Add(Math.Clamp(columns, 1, 1000).ToString());
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(info);
+            process?.WaitForExit(2000);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
         }
     }
 
@@ -149,6 +195,7 @@ internal sealed class UnixPseudoTerminal : IPseudoTerminal
     [DllImport(LibC)] private static extern int posix_openpt(int flags);
     [DllImport(LibC)] private static extern int grantpt(int fd);
     [DllImport(LibC)] private static extern int unlockpt(int fd);
+    [DllImport(LibC)] private static extern IntPtr ptsname(int fd);
     [DllImport(LibC)] private static extern int ptsname_r(int fd, byte[] buffer, nuint length);
     [DllImport(LibC)] private static extern int ioctl(int fd, nuint request, ref WindowSize size);
     [DllImport(LibC)] private static extern int kill(int pid, int signal);

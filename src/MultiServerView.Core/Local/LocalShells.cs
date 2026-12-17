@@ -30,7 +30,7 @@ public static class LocalShells
     {
         var list = Existing(
             new LocalShell("bash", "Bash", "/bin/bash"),
-            new LocalShell("zsh", "Zsh", "/usr/bin/zsh"),
+            new LocalShell("zsh", "Zsh", File.Exists("/bin/zsh") ? "/bin/zsh" : "/usr/bin/zsh"),
             new LocalShell("fish", "Fish", "/usr/bin/fish"),
             new LocalShell("sh", "sh", "/bin/sh"));
         // the login shell of the user first

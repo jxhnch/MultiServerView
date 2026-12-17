@@ -27,7 +27,7 @@ export function RdpView(props: RdpProps) {
     void getPlatform().then((p) => setPlatform(p.platform));
   }, []);
   if (platform === null) return null;
-  return platform === 'linux' ? <RdpWebView {...props} /> : <RdpNativeView {...props} />;
+  return platform !== 'windows' ? <RdpWebView {...props} /> : <RdpNativeView {...props} />;
 }
 
 function RdpNativeView({

@@ -20,7 +20,9 @@ export async function offerUpdate(u: UpdateStatus, toast: (msg: string, kind?: '
   }
   const { platform } = await getPlatform();
   const reason =
-    platform === 'linux'
+    platform === 'macos'
+      ? 'macOS updates are installed from the releases page (.dmg or .zip).'
+      : platform === 'linux'
       ? 'Linux updates are installed from the releases page (.deb, AppImage or .tar.gz).'
       : 'This copy cannot update itself (portable version).';
   const yes = await askConfirm(`Version ${u.version} is available (you have ${u.current}).${notes ? '\n\n' + notes : ''}\n\n${reason} Open the download page?`, {
