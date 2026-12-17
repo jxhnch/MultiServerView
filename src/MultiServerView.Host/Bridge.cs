@@ -574,9 +574,9 @@ public sealed class Bridge : IDisposable
             {
                 var current = AppVersion;
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                var info = await UpdateChecker.CheckAsync(_http, current, cts.Token);
+                var info = await UpdateChecker.CheckAsync(_http, current, cts.Token, installer: _platform.UpdateAsset);
                 _cachedUpdate = info != null ? (info, DateTimeOffset.UtcNow) : null;
-                return new { current, available = info != null, version = info?.Version ?? "", notes = info?.Notes ?? "", pageUrl = info?.PageUrl ?? "", canInstall = info?.SetupUrl != null && _platform.CanSelfUpdate };
+                return new { current, available = info != null, version = info?.Version ?? "", notes = info?.Notes ?? "", pageUrl = info?.PageUrl ?? "", canInstall = info?.SetupUrl != null && _platform.CanSelfUpdate, installHint = _platform.UpdateHint };
             }
             case "update.install":
             {
@@ -589,7 +589,7 @@ public sealed class Bridge : IDisposable
                 else
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    info = await UpdateChecker.CheckAsync(_http, AppVersion, cts.Token);
+                    info = await UpdateChecker.CheckAsync(_http, AppVersion, cts.Token, installer: _platform.UpdateAsset);
                     _cachedUpdate = info != null ? (info, DateTimeOffset.UtcNow) : null;
                 }
                 if (info?.SetupUrl == null || !UpdateChecker.IsGitHubUrl(info.SetupUrl, UpdateChecker.Repository)) throw new InvalidOperationException("No installer found for the new version. Download it from the releases page.");

@@ -5,12 +5,12 @@ import { askConfirm } from './Confirm';
 export async function offerUpdate(u: UpdateStatus, toast: (msg: string, kind?: 'ok' | 'error') => void): Promise<void> {
   const notes = u.notes.trim().split('\n').slice(0, 8).join('\n');
   if (u.canInstall) {
-    const yes = await askConfirm(`Version ${u.version} is available (you have ${u.current}).${notes ? '\n\n' + notes : ''}\n\nInstall it now? MultiServerView closes and starts again by itself.`, {
+    const yes = await askConfirm(`Version ${u.version} is available (you have ${u.current}).${notes ? '\n\n' + notes : ''}\n\nInstall it now? MultiServerView closes and starts again by itself.${u.installHint ? '\n\n' + u.installHint : ''}`, {
       title: 'Update available',
       confirmLabel: 'Install and restart',
     });
     if (!yes) return;
-    toast('Downloading the update…');
+    toast('Downloading the update, the app restarts by itself…');
     try {
       await api.updateInstall();
     } catch (e) {
@@ -21,9 +21,9 @@ export async function offerUpdate(u: UpdateStatus, toast: (msg: string, kind?: '
   const { platform } = await getPlatform();
   const reason =
     platform === 'macos'
-      ? 'macOS updates are installed from the releases page (.dmg or .zip).'
+      ? 'This copy cannot replace itself (the app is not in a folder you can write to). Move it to Applications, or download the new version from the releases page.'
       : platform === 'linux'
-      ? 'Linux updates are installed from the releases page (.deb, AppImage or .tar.gz).'
+      ? 'This copy cannot update itself (it is not an AppImage or an installed package). Download the new version from the releases page.'
       : 'This copy cannot update itself (portable version).';
   const yes = await askConfirm(`Version ${u.version} is available (you have ${u.current}).${notes ? '\n\n' + notes : ''}\n\n${reason} Open the download page?`, {
     title: 'Update available',

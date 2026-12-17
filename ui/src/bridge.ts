@@ -998,6 +998,7 @@ export interface UpdateStatus {
   notes: string;
   pageUrl: string;
   canInstall: boolean;
+  installHint?: string;
 }
 
 export interface ImportOutcome {

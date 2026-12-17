@@ -23,14 +23,18 @@ internal sealed class LinuxPlatform : IHostPlatform
         _pickFolder = pickFolder;
         _window = window;
         Secrets = new KeyFileProtector(Path.Combine(dataDir, "secret.key"));
+        _updater = new SelfUpdater(window);
     }
+
+    private readonly SelfUpdater _updater;
 
     public string Name => Mac ? "macos" : "linux";
     public bool CustomTitleBar => false;
     public ISecretProtector Secrets { get; }
 
-    /// <summary>Updates come with the package or the AppImage, the app does not replace itself.</summary>
-    public bool CanSelfUpdate => false;
+    public bool CanSelfUpdate => _updater.CanUpdate;
+    public Func<string, bool>? UpdateAsset => _updater.Asset;
+    public string UpdateHint => _updater.Hint;
 
     public Task<string?> PickSavePathAsync(string suggestedName) => _pickSavePath(suggestedName);
     public Task<string?> PickFolderAsync(string description) => _pickFolder(description);
@@ -153,8 +157,7 @@ internal sealed class LinuxPlatform : IHostPlatform
 
     public IReadOnlyList<PuttySession>? ReadPuttySessions() => null;
 
-    public Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null) =>
-        throw new InvalidOperationException((Mac ? "macOS updates are installed by downloading the new version from the releases page." : "Linux updates come with the package or the AppImage. Download the new version from the releases page."));
+    public Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null) => _updater.InstallAsync(setupUrl, version, expectedSha256);
 
     private static void Start(string exe, params string[] args)
     {

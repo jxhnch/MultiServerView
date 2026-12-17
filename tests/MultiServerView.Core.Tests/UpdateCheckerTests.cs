@@ -26,6 +26,39 @@ public class UpdateCheckerTests
     public void Same_or_newer_installed_version_gives_no_update(string current) =>
         Assert.Null(UpdateChecker.Parse(Release, current));
 
+    private const string MultiRelease = """
+        { "tag_name": "v1.2.0", "draft": false, "prerelease": false, "html_url": "https://github.com/jxhnch/MultiServerView/releases/tag/v1.2.0", "body": "",
+          "assets": [
+            { "name": "MultiServerView-1.2.0-macos-arm64.zip", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/MultiServerView-1.2.0-macos-arm64.zip" },
+            { "name": "MultiServerView-1.2.0-macos-x64.zip", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/MultiServerView-1.2.0-macos-x64.zip" },
+            { "name": "MultiServerView-1.2.0-linux-x64.AppImage", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/MultiServerView-1.2.0-linux-x64.AppImage" },
+            { "name": "MultiServerView-1.2.0-linux-x64.deb", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/MultiServerView-1.2.0-linux-x64.deb" },
+            { "name": "MultiServerView-1.2.0-linux-x64.rpm", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/MultiServerView-1.2.0-linux-x64.rpm" },
+            { "name": "multiserverview-bin-x86_64.pkg.tar.zst", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/multiserverview-bin-x86_64.pkg.tar.zst" },
+            { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/jxhnch/MultiServerView/releases/download/v1.2.0/SHA256SUMS.txt" } ] }
+        """;
+
+    [Theory]
+    [InlineData("AppImage", "MultiServerView-1.2.0-linux-x64.AppImage")]
+    [InlineData("Deb", "MultiServerView-1.2.0-linux-x64.deb")]
+    [InlineData("Rpm", "MultiServerView-1.2.0-linux-x64.rpm")]
+    [InlineData("Pacman", "multiserverview-bin-x86_64.pkg.tar.zst")]
+    public void Each_installation_kind_picks_its_own_file(string kind, string expected)
+    {
+        Func<string, bool> pick = kind switch { "AppImage" => UpdateAssets.AppImage(), "Deb" => UpdateAssets.Deb(), "Rpm" => UpdateAssets.Rpm(), _ => UpdateAssets.Pacman() };
+        var info = UpdateChecker.Parse(MultiRelease, "1.1.0", installer: pick)!;
+        Assert.Equal(expected, info.SetupName);
+        Assert.NotNull(info.ChecksumsUrl);
+    }
+
+    [Fact]
+    public void The_mac_update_picks_the_file_for_this_processor()
+    {
+        var info = UpdateChecker.Parse(MultiRelease, "1.1.0", installer: UpdateAssets.MacApp())!;
+        var arm = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+        Assert.EndsWith(arm ? "macos-arm64.zip" : "macos-x64.zip", info.SetupName);
+    }
+
     [Fact]
     public void Versions_compare_numerically_not_as_text() => Assert.True(UpdateChecker.IsNewer("1.10.0", "1.9.3"));
 

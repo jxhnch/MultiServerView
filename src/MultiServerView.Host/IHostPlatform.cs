@@ -90,6 +90,12 @@ public interface IHostPlatform
     Task<FileDragResult>? StartFileDragAsync(Func<IReadOnlyList<string>> materialize) => null;
 
     /// <summary>Downloads and starts the installer of a new version and closes the app.</summary>
+    /// <summary>Which release file updates this installation (null: the Windows installer).</summary>
+    Func<string, bool>? UpdateAsset => null;
+
+    /// <summary>A short note for the update dialog, e.g. that a password will be asked.</summary>
+    string UpdateHint => "";
+
     Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null);
 }
 

@@ -225,6 +225,17 @@ select {
   outline: none;
   transition: border-color 0.1s, box-shadow 0.1s;
 }
+input[type='checkbox'],
+input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 input:focus,
 textarea:focus,
 select:focus {
