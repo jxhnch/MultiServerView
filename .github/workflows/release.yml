@@ -257,6 +257,8 @@ jobs:
           ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
           ./out/msv/msv --version
 
+      - name: Tool for a nice disk image
+        run: brew install create-dmg
       - name: Build .app, .zip and .dmg
         env:
           VER: ${{ steps.ver.outputs.v }}

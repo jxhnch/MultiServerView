@@ -110,6 +110,8 @@ jobs:
         run: |
           ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
           ./out/msv/msv --version
+      - name: Tool for a nice disk image
+        run: brew install create-dmg
       - name: Build .app, .zip and .dmg
         run: bash packaging/macos/build-app.sh out/msv 0.0.0 arm64 dist
       - name: Start the packaged app once

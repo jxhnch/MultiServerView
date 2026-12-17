@@ -39,6 +39,22 @@ NAME="MultiServerView-$VER-macos-$ARCH"
 DMG="$WORK/dmg"
 mkdir -p "$DMG"
 cp -R "$APP" "$DMG/"
-ln -s /Applications "$DMG/Applications"
-hdiutil create -volname "MultiServerView" -srcfolder "$DMG" -ov -format UDZO "$OUT/$NAME.dmg" >/dev/null
+tiffutil -cathidpicheck "$HERE/dmg-background.png" "$HERE/dmg-background@2x.png" -out "$WORK/background.tiff"
+if command -v create-dmg >/dev/null 2>&1 && create-dmg \
+    --volname "MultiServerView" \
+    --background "$WORK/background.tiff" \
+    --window-pos 200 120 --window-size 660 400 \
+    --icon-size 112 \
+    --icon "MultiServerView.app" 170 205 \
+    --hide-extension "MultiServerView.app" \
+    --app-drop-link 490 205 \
+    --no-internet-enable \
+    "$OUT/$NAME.dmg" "$DMG"; then
+  :
+else
+  echo "create-dmg is not available or failed: building a plain disk image" >&2
+  rm -f "$OUT/$NAME.dmg"
+  ln -s /Applications "$DMG/Applications"
+  hdiutil create -volname "MultiServerView" -srcfolder "$DMG" -ov -format UDZO "$OUT/$NAME.dmg" >/dev/null
+fi
 ls -la "$OUT"
