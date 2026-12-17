@@ -81,7 +81,7 @@ It is the same vault and UI, with these differences:
 - RDP is drawn inside the app.
 - The window uses the system title bar.
 - Secrets are protected by a key file (mode 600) instead of DPAPI.
-- There is no in-app self-update. Download new versions from the Releases page.
+- Updates install themselves (*Install and restart*) for the **AppImage** (replaced in place) and for **.deb, .rpm and Arch packages** (the system asks for your administrator password once). A **.tar.gz** copy cannot update itself: download the new version from the Releases page.
 
 `multiserverview --selftest <folder>` checks vault, vault sources, MCP and (with `MSV_SMOKE_SSH=host:port:user:password`) SSH/SFTP without opening a window.
 
@@ -106,7 +106,8 @@ It is the same app as on Linux (the system web view WKWebView instead of WebKitG
 - RDP is drawn inside the app; the *Open in external RDP client* action uses the Microsoft "Windows App" if it is installed.
 - Local terminals use zsh or bash. Files are moved to the Finder trash.
 - Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.
-- There is no in-app self-update and no SFTP-as-drive button. Download new versions from the Releases page.
+- Updates install themselves like on Windows (*Install and restart*), as long as the app sits in a folder you can write to (normally *Applications*).
+- There is no SFTP-as-drive button.
 
 ## First start
 
