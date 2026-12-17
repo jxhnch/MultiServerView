@@ -52,9 +52,9 @@ MultiServerView is a desktop app for people who jump between many machines: home
 |---|---|
 | **SSH** | xterm.js terminal, password or key login, host key check, 10 color schemes |
 | **SFTP** | Two panes (this PC and a server, or two servers), drag & drop, WinSCP-style F-keys, folder compare, edit remote files in your own editor |
-| **RDP** | Inside a tab. Windows uses the same native control as `mstsc` |
+| **RDP** | Inside a tab. Windows uses the same native control as `mstsc`; Linux and macOS draw it in the app |
 | **VNC** | noVNC with clipboard and Ctrl+Alt+Del |
-| **Local terminal** | PowerShell, cmd, WSL, Git Bash or your Linux shell in a tab, also inside a split view |
+| **Local terminal** | PowerShell, cmd, WSL, Git Bash or your Linux/macOS shell in a tab, also inside a split view |
 | **Telnet and serial** | For switches, routers and consoles (`COM3`, `/dev/ttyUSB0`) |
 | **Web** | Open firewall, router, Proxmox or printer pages in a tab, with the saved login filled in |
 | **WinRM** | PowerShell on Windows servers without SSH *(experimental)* |
@@ -129,7 +129,10 @@ On first start you create a master password.
 > [!NOTE]
 > **Windows shows "Windows protected your PC"?** The files are not code-signed yet. Download only from this repository, then click **More info → Run anyway**. [Why this happens](docs/install.md#smartscreen-warning)
 
-Linux packages, dependencies and uninstalling: **[Installation guide](docs/install.md)**
+> [!NOTE]
+> **macOS says it cannot verify the app?** It is not notarized by Apple (that needs a paid developer account). Open *System Settings, Privacy & Security* and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/MultiServerView.app` once. [Details](docs/install.md#macos)
+
+macOS, Linux packages, dependencies and uninstalling: **[Installation guide](docs/install.md)**
 
 ## Vault and security
 
@@ -153,7 +156,7 @@ SSH host keys are trusted on first use. If a known key changes, the connection i
 | [Features](docs/features.md) | Every feature in detail, import limits, `msv` |
 | [AI tools](docs/ai-tools.md) | MCP setup, permissions and limits |
 | [Vault and security](docs/vault.md) | Vault sources, conflicts, data locations, full reset |
-| [Installation](docs/install.md) | Windows and Linux |
+| [Installation](docs/install.md) | Windows, Linux and macOS |
 | [Keyboard shortcuts](docs/shortcuts.md) | All shortcuts |
 | [Development](docs/development.md) | Build, test, project layout |
 | [Comparison with Termius](docs/comparison-with-termius.md) | What is there and what is missing |
@@ -169,7 +172,7 @@ SSH host keys are trusted on first use. If a known key changes, the connection i
 
 MultiServerView is **vibe-coded**: I built it together with an AI coding assistant. I steer the design and test the result, the assistant writes most of the code. The code has tests and the builds run a self-test, but **please review it yourself before trusting it with production credentials**, and report anything that looks wrong.
 
-It is inspired by [Termius](https://termius.com): one place for hosts, terminal, SFTP and a vault that is available everywhere. I wanted that workflow on Windows, with RDP and VNC included and under my own control. This is an independent project and not affiliated with Termius.
+It is inspired by [Termius](https://termius.com): one place for hosts, terminal, SFTP and a vault that is available everywhere. I wanted that workflow on Windows (and now Linux and macOS), with RDP and VNC included and under my own control. This is an independent project and not affiliated with Termius.
 
 ## License
 
