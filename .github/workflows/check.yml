@@ -116,3 +116,14 @@ jobs:
         run: |
           unzip -q dist/MultiServerView-0.0.0-macos-arm64.zip -d unpacked
           MSV_DATA_DIR="$RUNNER_TEMP/appdata" unpacked/MultiServerView.app/Contents/MacOS/multiserverview --selftest "$RUNNER_TEMP/selftest2"
+      - name: Build the Intel (x64) package too
+        run: |
+          dotnet publish src/MultiServerView.Linux -c Release -r osx-x64 --self-contained true -o out/msv-x64
+          dotnet publish src/MultiServerView.Cli -c Release -r osx-x64 --self-contained true -o out/msv-x64
+          bash packaging/macos/build-app.sh out/msv-x64 0.0.0 x64 dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
