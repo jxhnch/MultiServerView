@@ -1255,5 +1255,5 @@ export const api = {
   appInfo: () => call<PlatformInfo>('app.info'),
   rdpWeb: (sessionId: string, serverId: string) =>
     call<{ url: string; host: string; username: string; domain: string; password: string }>('rdp.web', { sessionId, serverId }),
-  windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close') => call<{ maximized: boolean }>('window.command', { command }),
+  windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close' | 'fullscreen') => call<{ maximized: boolean }>('window.command', { command }),
 };

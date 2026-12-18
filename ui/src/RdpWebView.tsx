@@ -1,12 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './bridge';
+import { ContextMenu, type MenuItem } from './ContextMenu';
 import { canvasToPng, parseKeys, pointerEvent, registerScreen, sleep, wheelEvent, charKey, type KeyDef, type MouseButton } from './mcpScreens';
+import { installRemoteKeys, SPECIAL_KEYS, sendSpecialKey, typeText } from './rdpInput';
 import { SessionFrame } from './SessionFrame';
+import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
 import type { Server, SessionStatus } from './types';
+
+const RETRY_SECONDS = [1, 2, 3, 5, 8, 12, 20, 30];
+const NO_RETRY = /^(Authentication failed|Access denied|This host has no saved password)/;
+
+/** How big the remote desktop is made: the window size, scaled by the quality setting (Retina = real pixels). */
+function desktopSize(box: HTMLElement, quality: UiSettings['rdpQuality']): { width: number; height: number; scale: number } {
+  const r = box.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const factor = quality === 'fast' ? 0.67 : quality === 'sharp' ? Math.min(ratio, 2) : 1;
+  // xrdp and some servers need a width that is a multiple of 4
+  return {
+    width: Math.max(640, Math.round(r.width * factor) & ~3),
+    height: Math.max(480, Math.round(r.height * factor)),
+    scale: quality === 'sharp' && ratio > 1 ? Math.round(Math.min(ratio, 2) * 100) : 100,
+  };
+}
 
 /**
  * RDP session drawn by the UI itself (IronRDP/WebAssembly in a canvas). Used where the native Windows RDP control
- * does not exist (Linux). The host only provides a local WebSocket proxy that does TCP + TLS for the page.
+ * does not exist (Linux, macOS). The host only provides a local WebSocket proxy that does TCP + TLS for the page.
  */
 export function RdpWebView({
   tabId,
@@ -30,13 +49,42 @@ export function RdpWebView({
   const [status, setStatusState] = useState<SessionStatus>('connecting');
   const [message, setMessage] = useState('');
   const statusRef = useRef<SessionStatus>('connecting');
+  const uiRef = useRef<any>(null);
+  const elementRef = useRef<HTMLElement | null>(null);
+  const providerRef = useRef<any>(null);
+  const onReconnectRef = useRef(onReconnect);
+  onReconnectRef.current = onReconnect;
+  const lostRef = useRef(false);
+  const attemptRef = useRef(0);
+  const [retry, setRetry] = useState<{ attempt: number; seconds: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const [note, setNote] = useState('');
+  const settings = useSettings();
+
+  const applySize = useCallback((quality: UiSettings['rdpQuality']) => {
+    const box = boxRef.current;
+    const ui = uiRef.current;
+    if (!box || !ui) return;
+    const size = desktopSize(box, quality);
+    if (box.getBoundingClientRect().width < 100) return;
+    try {
+      ui.resize(size.width, size.height, size.scale);
+    } catch {
+      /* the server does not support resizing */
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let ui: any = null;
     let element: HTMLElement | null = null;
     let resizeTimer: number | undefined;
+    let retryTimer: number | undefined;
     let unregister: (() => void) | undefined;
+    let removeKeys: (() => void) | undefined;
+    let removeDrop: (() => void) | undefined;
     const setStatus = (s: SessionStatus, msg = '') => {
       if (cancelled) return;
       statusRef.current = s;
@@ -44,27 +92,60 @@ export function RdpWebView({
       setMessage(msg);
       onStatus(tabId, s);
     };
+    const scheduleRetry = (reason: string) => {
+      if (cancelled || !getUiSettings().rdpAutoReconnect || !lostRef.current || NO_RETRY.test(reason)) return;
+      const attempt = attemptRef.current;
+      if (attempt >= RETRY_SECONDS.length) return;
+      attemptRef.current = attempt + 1;
+      let left = RETRY_SECONDS[attempt];
+      setRetry({ attempt: attempt + 1, seconds: left });
+      retryTimer = window.setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          window.clearInterval(retryTimer);
+          setRetry(null);
+          onReconnectRef.current();
+        } else setRetry({ attempt: attempt + 1, seconds: left });
+      }, 1000);
+    };
+    setRetry(null);
     setStatus('connecting');
 
     const box = boxRef.current!;
     const ro = new ResizeObserver(() => {
       window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
-        const r = box.getBoundingClientRect();
-        if (ui && r.width > 100 && r.height > 100) {
-          try {
-            ui.resize(Math.round(r.width) & ~3, Math.round(r.height));
-          } catch {
-            /* the server does not support resizing */
-          }
-        }
-      }, 300);
+      resizeTimer = window.setTimeout(() => applySize(getUiSettings().rdpQuality), 300);
     });
     ro.observe(box);
 
+    let lastTick = Date.now();
+    const wakeTimer = window.setInterval(() => {
+      const now = Date.now();
+      const slept = now - lastTick > 8000;
+      lastTick = now;
+      if (slept && statusRef.current === 'connected' && getUiSettings().rdpAutoReconnect) {
+        lostRef.current = true;
+        attemptRef.current = 0;
+        try {
+          ui?.shutdown();
+        } catch {
+          /* already closed */
+        }
+        window.setTimeout(() => !cancelled && onReconnectRef.current(), 800);
+      }
+    }, 2000);
+    const onOnline = () => {
+      if (statusRef.current !== 'connected' && lostRef.current && getUiSettings().rdpAutoReconnect) {
+        window.clearInterval(retryTimer);
+        setRetry(null);
+        onReconnectRef.current();
+      }
+    };
+    window.addEventListener('online', onOnline);
+
     void (async () => {
       try {
-        const [{ Backend, init, displayControl }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
+        const [{ Backend, init, displayControl, RdpFileTransferProvider }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
         await init('warn');
         if (cancelled) return;
 
@@ -78,14 +159,13 @@ export function RdpWebView({
         (element as any).module = Backend;
         element.style.cssText = 'display:block;width:100%;height:100%';
         box.appendChild(element);
+        elementRef.current = element;
 
         ui = await new Promise<any>((resolve) => element!.addEventListener('ready', (e) => resolve((e as CustomEvent).detail.irgUserInteraction), { once: true }));
         if (cancelled) return;
+        uiRef.current = ui;
 
-        const r = box.getBoundingClientRect();
-        // xrdp and some servers need a width that is a multiple of 4
-        const width = Math.max(800, Math.round(r.width) & ~3);
-        const height = Math.max(600, Math.round(r.height));
+        const size = desktopSize(box, getUiSettings().rdpQuality);
         const config = ui
           .configBuilder()
           .withUsername(info.username)
@@ -94,10 +174,16 @@ export function RdpWebView({
           .withDestination(`${info.host}:${server.port || 3389}`)
           .withProxyAddress(info.url)
           .withAuthToken('local')
-          .withDesktopSize({ width, height })
+          .withDesktopSize({ width: size.width, height: size.height })
           .withExtension(displayControl(true))
           .build();
-        ui.setEnableClipboard(hostSettings ? hostSettings.rdpClipboard : false);
+        const clipboard = hostSettings ? hostSettings.rdpClipboard : false;
+        if (clipboard && getUiSettings().rdpFileDrop) {
+          const provider = new RdpFileTransferProvider();
+          ui.enableFileTransfer(provider);
+          providerRef.current = provider;
+        } else providerRef.current = null;
+        ui.setEnableClipboard(clipboard);
         const session = await ui.connect(config);
         if (cancelled) {
           try {
@@ -108,21 +194,39 @@ export function RdpWebView({
           return;
         }
         ui.setVisibility(true);
+        lostRef.current = true;
+        attemptRef.current = 0;
         setStatus('connected');
+        if (size.scale !== 100) applySize(getUiSettings().rdpQuality);
+        removeKeys = installRemoteKeys(element);
+        removeDrop = installDrop(box, providerRef.current, ui, setDropping, setNote);
         unregister = registerRemoteScreen(tabId, server.id, server.name, () => statusRef.current, () => element, ui);
         void session.run().then(
-          (end: { reason: () => string }) => setStatus('closed', end.reason()),
-          (err: unknown) => setStatus('closed', describe(err)),
+          (end: { reason: () => string }) => {
+            setStatus('closed', end.reason());
+            scheduleRetry(end.reason());
+          },
+          (err: unknown) => {
+            setStatus('closed', describe(err));
+            scheduleRetry(describe(err));
+          },
         );
       } catch (err) {
-        setStatus('error', describe(err));
+        const text = describe(err);
+        setStatus('error', text);
+        scheduleRetry(text);
       }
     })();
 
     return () => {
       cancelled = true;
       unregister?.();
+      removeKeys?.();
+      removeDrop?.();
       ro.disconnect();
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(wakeTimer);
+      window.clearInterval(retryTimer);
       window.clearTimeout(resizeTimer);
       try {
         ui?.shutdown();
@@ -130,30 +234,155 @@ export function RdpWebView({
         /* already closed */
       }
       element?.remove();
+      uiRef.current = null;
+      elementRef.current = null;
       void api.rdpClose(tabId).catch(() => undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId, reconnectKey]);
 
+  useEffect(() => {
+    if (!fullscreen) return;
+    void api.windowCommand('fullscreen').catch(() => undefined);
+    return () => void api.windowCommand('fullscreen').catch(() => undefined);
+  }, [fullscreen]);
+
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(''), 6000);
+    return () => window.clearTimeout(t);
+  }, [note]);
+
+  const connected = status === 'connected';
+  const setQuality = (q: UiSettings['rdpQuality']) => {
+    setUiSettings({ rdpQuality: q });
+    applySize(q);
+  };
+  const items = (): MenuItem[] => [
+    ...SPECIAL_KEYS.map((k, i) => ({
+      label: k.hint ? `${k.label}   (${k.hint})` : k.label,
+      disabled: !connected,
+      separator: i === 2,
+      onClick: () => void sendSpecialKey(uiRef.current, elementRef.current, k.id),
+    })),
+    {
+      label: 'Type the clipboard as key presses',
+      disabled: !connected,
+      separator: true,
+      onClick: () =>
+        void navigator.clipboard
+          ?.readText()
+          .then((t) => (t ? typeText(uiRef.current, elementRef.current, t) : undefined))
+          .catch(() => setNote('The clipboard could not be read.')),
+    },
+    ...(['fast', 'balanced', 'sharp'] as const).map((q, i) => ({
+      label: `${settings.rdpQuality === q ? '✓ ' : '    '}${q === 'fast' ? 'Fast (fewer pixels)' : q === 'balanced' ? 'Balanced' : 'Sharp (Retina)'}`,
+      disabled: !connected,
+      separator: i === 0,
+      onClick: () => setQuality(q),
+    })),
+    { label: fullscreen ? 'Leave full screen' : 'Full screen', separator: true, onClick: () => setFullscreen((f) => !f) },
+  ];
+  const openMenu = (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ x: r.left, y: r.bottom + 4 });
+  };
+
+  const actions = (
+    <>
+      <button title="Special keys, quality and more" onClick={openMenu}>
+        Remote ▾
+      </button>
+      <button title="Full screen" onClick={() => setFullscreen((f) => !f)} disabled={!connected}>
+        ⤢
+      </button>
+    </>
+  );
+
   return (
-    <SessionFrame variant="bar" server={server} status={status} onReconnect={onReconnect} onDuplicate={onDuplicate} onEdit={onEdit}>
-      <div className="rdp-box rdp-web" ref={boxRef}>
+    <SessionFrame variant="bar" server={server} status={status} extraActions={actions} onReconnect={onReconnect} onDuplicate={onDuplicate} onEdit={onEdit}>
+      <div className={'rdp-box rdp-web' + (fullscreen ? ' fs' : '')} ref={boxRef}>
+        {fullscreen && (
+          <div className="rdp-fs-bar">
+            <button onClick={openMenu}>Remote ▾</button>
+            <button onClick={() => setFullscreen(false)}>Leave full screen</button>
+          </div>
+        )}
+        {dropping && <div className="rdp-drop">Drop files to copy them to the remote PC</div>}
+        {note && <div className="rdp-note">{note}</div>}
         {status !== 'connected' && (
           <div className="overlay-msg">
             {status === 'connecting' && <div className="muted">Connecting to {server.host} …</div>}
             {(status === 'error' || status === 'closed') && (
               <>
                 <div className={status === 'error' ? 'error' : 'muted'}>{message || 'Disconnected.'}</div>
+                {retry && (
+                  <div className="muted">
+                    Reconnecting in {retry.seconds} s (attempt {retry.attempt} of {RETRY_SECONDS.length})
+                  </div>
+                )}
                 <button className="primary" onClick={onReconnect}>
-                  Reconnect
+                  {retry ? 'Reconnect now' : 'Reconnect'}
                 </button>
               </>
             )}
           </div>
         )}
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={items()} onClose={() => setMenu(null)} />}
     </SessionFrame>
   );
+}
+
+function useSettings(): UiSettings {
+  const [s, setS] = useState(getUiSettings());
+  useEffect(() => onUiSettings(setS), []);
+  return s;
+}
+
+/** Files dropped on the remote screen are offered to the remote PC as copied files; Ctrl+V there pastes them. */
+function installDrop(box: HTMLElement, provider: any, ui: any, setDropping: (v: boolean) => void, setNote: (s: string) => void): () => void {
+  if (!provider) return () => undefined;
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const over = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDropping(true);
+  };
+  const leave = (e: DragEvent) => {
+    if (e.target === box || !box.contains(e.relatedTarget as Node | null)) setDropping(false);
+  };
+  const drop = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDropping(false);
+    void (async () => {
+      try {
+        const files = await provider.handleDrop(e);
+        if (!files.length) return;
+        const count = files.filter((f: { isDirectory?: boolean }) => !f.isDirectory).length;
+        const handle = provider.uploadFiles(files);
+        if (getUiSettings().rdpAutoPaste) {
+          await sleep(350);
+          ui.ctrlV();
+          setNote(`${count} file${count === 1 ? '' : 's'} are being copied to the remote PC (pasted where you dropped them).`);
+        } else setNote(`${count} file${count === 1 ? '' : 's'} ready: press Ctrl+V in an Explorer window on the remote PC.`);
+        void handle.completion?.catch?.(() => setNote('Copying the files failed.'));
+      } catch {
+        setNote('The files could not be sent to the remote PC.');
+      }
+    })();
+  };
+  box.addEventListener('dragover', over);
+  box.addEventListener('dragenter', over);
+  box.addEventListener('dragleave', leave);
+  box.addEventListener('drop', drop);
+  return () => {
+    box.removeEventListener('dragover', over);
+    box.removeEventListener('dragenter', over);
+    box.removeEventListener('dragleave', leave);
+    box.removeEventListener('drop', drop);
+  };
 }
 
 /**

@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { api, binaryToB64, fromB64, onEvent, toB64 } from './bridge';
+import { isMac } from './platform';
 import { SessionFrame } from './SessionFrame';
 import { AppearanceMenu, SftpButton, SnippetMenu } from './TerminalTools';
 import { findFont, findTheme, getTermSettings, onTermSettings, toXtermTheme } from './terminalThemes';
@@ -140,6 +141,12 @@ export function TerminalView({
       if (ev.type !== 'keydown') return true;
       const k = ev.key.toLowerCase();
       // preventDefault: otherwise the browser also runs its own copy/paste and the text arrives twice (Linux)
+      if (isMac && ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && k === 'c' && term.hasSelection()) {
+        ev.preventDefault();
+        copySelection();
+        term.clearSelection();
+        return false;
+      }
       if (ev.ctrlKey && ev.shiftKey && k === 'c') {
         ev.preventDefault();
         copySelection();

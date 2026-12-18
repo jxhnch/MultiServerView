@@ -34,6 +34,8 @@ import { TerminalPool, TerminalSlot } from './TerminalPool';
 import { pointerDrag, useFlip } from './dragArrange';
 import { HostsPage, sectionKey } from './HostsPage';
 import { effectiveTheme, getUiSettings, onTheme, setUiSettings } from './uiSettings';
+import { isMac } from './platform';
+import { remoteKeysCaptured } from './rdpInput';
 import { readTextAuto } from './files';
 import { IconClock, IconClose, IconCloud, IconCode, IconDuplicate, IconFolder, IconForward, IconGrid, IconKey, IconLock, IconMoon, IconPlus, IconRefresh, IconServer, IconSettings, IconShield, IconSparkle, IconSun, IconUpload } from './Icons';
 import { askConfirm, ConfirmHost } from './Confirm';
@@ -614,9 +616,32 @@ export function App() {
     if (phase !== 'ready') return;
     function onKey(e: KeyboardEvent) {
       if (!e.ctrlKey && !e.metaKey) return;
+      if (e.metaKey && remoteKeysCaptured()) return;
       const key = e.key.toLowerCase();
       const inTerminal = !!(document.activeElement as HTMLElement | null)?.closest('.xterm');
       let handled = true;
+
+      if (isMac && e.metaKey && !e.ctrlKey && !e.altKey && getUiSettings().macShortcuts) {
+        const code = e.code;
+        if (key === 'k' && !e.shiftKey) setPaletteOpen((o) => !o);
+        else if (key === 'w' && !e.shiftKey) {
+          if (active !== HOME) closeTab(active);
+        } else if (key === 'n' && !e.shiftKey) newHost();
+        else if (key === 'd' && !e.shiftKey) {
+          if (active !== HOME) duplicate(active);
+        } else if (/^[1-9]$/.test(e.key) && !e.shiftKey) {
+          const n = Number(e.key);
+          setActive(n === 1 ? HOME : (tabs[n - 2]?.id ?? active));
+        } else if (e.shiftKey && (code === 'BracketLeft' || code === 'BracketRight')) cycle(code === 'BracketLeft' ? -1 : 1);
+        else if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && active !== HOME) shiftTab(active, e.key === 'ArrowLeft' ? -1 : 1);
+        else handled = false;
+        if (handled) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        handled = true;
+      }
 
       if (key === 'k' && (e.shiftKey || !inTerminal)) setPaletteOpen((o) => !o);
       else if (e.key === 'Tab') cycle(e.shiftKey ? -1 : 1);

@@ -3039,3 +3039,54 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .toolbar.ws-bar .tool { touch-action: none; user-select: none; }
 .toolbar.ws-bar .tool.placeholder { border: 2px dashed var(--accent); background: var(--accent-soft); }
 .toolbar.ws-bar .tool.placeholder > * { visibility: hidden; }
+
+/* ---- RDP in the app: full screen, drop zone, notes */
+.rdp-box.fs {
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  background: #000;
+}
+.rdp-fs-bar {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -70%);
+  z-index: 3;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-radius: 0 0 12px 12px;
+  background: rgba(15, 20, 28, 0.92);
+  transition: transform 0.15s;
+}
+.rdp-fs-bar:hover {
+  transform: translate(-50%, 0);
+}
+.rdp-drop {
+  position: absolute;
+  inset: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: rgba(40, 120, 230, 0.18);
+  color: #fff;
+  font-size: 16px;
+  pointer-events: none;
+}
+.rdp-note {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(15, 20, 28, 0.92);
+  color: #e8eef7;
+  font-size: 13px;
+  pointer-events: none;
+}

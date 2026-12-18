@@ -60,6 +60,7 @@ internal static class Program
 
         PhotinoWindow? window = null;
         var maximized = false;
+        var fullScreen = false;
         void OnUi(Action action)
         {
             try { window?.Invoke(action); }
@@ -88,6 +89,7 @@ internal static class Program
                     case "minimize": OnUi(() => window!.SetMinimized(true)); break;
                     case "maximize": maximized = !maximized; OnUi(() => window!.SetMaximized(maximized)); break;
                     case "close": OnUi(() => window!.Close()); break;
+                    case "fullscreen": fullScreen = !fullScreen; OnUi(() => window!.SetFullScreen(fullScreen)); break;
                 }
                 return maximized;
             });

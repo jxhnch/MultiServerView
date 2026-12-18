@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, isNative } from './bridge';
+import { api, getPlatform, isNative } from './bridge';
+import { isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
 import { IconClose, IconLock, IconRefresh } from './Icons';
 import { offerUpdate } from './updates';
@@ -62,6 +63,19 @@ function Seg<T extends string | number>({ value, options, onChange }: { value: T
   );
 }
 
+const MAC_SHORTCUTS: [string, string][] = [
+  ['⌘ + K', 'Quick connect'],
+  ['⌘ + 1 … 9', 'Jump to a tab (1 = Hosts)'],
+  ['⌘ + Shift + [ / ]', 'Previous / next tab (Ctrl + Tab works too)'],
+  ['⌘ + Shift + ← / →', 'Move the current tab left / right (or drag the tab)'],
+  ['⌘ + W', 'Close tab (middle-click works too)'],
+  ['⌘ + N', 'New host'],
+  ['⌘ + D', 'Second session to the same host'],
+  ['⌘ + C / V', 'Terminal: copy / paste (right-click works too)'],
+  ['Shift + Enter / Shift + Click', 'Open a new session when connecting'],
+  ['Del / F2', 'SFTP: delete / rename selection'],
+];
+
 const SHORTCUTS: [string, string][] = [
   ['Ctrl + K', 'Quick connect (not inside a terminal)'],
   ['Ctrl + Shift + K', 'Quick connect (everywhere, also inside a terminal)'],
@@ -81,6 +95,10 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
   const term = useTerm();
   const [host, setHost] = useState<HostSettings | null>(null);
   const [recordDefault, setRecordDefault] = useState('');
+  const [platform, setPlatform] = useState('');
+  useEffect(() => {
+    void getPlatform().then((p) => setPlatform(p.platform));
+  }, []);
   useEffect(() => {
     void api.sshRecordFolder().then((r) => setRecordDefault(r.path)).catch(() => undefined);
   }, []);
@@ -319,6 +337,28 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         )}
       </Card>
 
+      {platform !== '' && platform !== 'windows' && (
+        <Card title="Remote Desktop in the app" subtitle="Applies to RDP sessions inside this app (Mac and Linux). The options above belong to the Windows app.">
+          <Row title="Picture quality" hint="Fast sends fewer pixels (lighter on slow connections). Sharp uses the full Retina resolution. You can also change it during a session (Remote menu).">
+            <Seg value={ui.rdpQuality} onChange={(v) => setUiSettings({ rdpQuality: v })} options={[{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'sharp', label: 'Sharp' }]} />
+          </Row>
+          <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the Mac wakes up, the session connects again by itself (up to 8 attempts).">
+            <Switch checked={ui.rdpAutoReconnect} onChange={(v) => setUiSettings({ rdpAutoReconnect: v })} label="Reconnect automatically" />
+          </Row>
+          {isMac && (
+            <Row title="Cmd works like Ctrl" hint="Inside the remote Windows screen, Cmd+C, Cmd+V, Cmd+A, Cmd+Z and so on act as Ctrl combinations. Turn off to send Cmd as the Windows key.">
+              <Switch checked={ui.rdpMacKeys} onChange={(v) => setUiSettings({ rdpMacKeys: v })} label="Cmd works like Ctrl" />
+            </Row>
+          )}
+          <Row title="Drop files onto the screen" hint="Drag files from the Finder or file manager onto the remote screen. Needs “Share clipboard” (see above, applies at the next connect).">
+            <Switch checked={ui.rdpFileDrop} onChange={(v) => setUiSettings({ rdpFileDrop: v })} label="Drop files onto the screen" />
+          </Row>
+          <Row title="Paste right after dropping" hint="Presses Ctrl+V on the remote PC after a drop, so the files land in the folder you dropped them on. Off: you paste yourself.">
+            <Switch checked={ui.rdpAutoPaste} onChange={(v) => setUiSettings({ rdpAutoPaste: v })} label="Paste right after dropping" />
+          </Row>
+        </Card>
+      )}
+
       <Card title="VNC">
         <Row title="Fit to window" hint="Scales the server screen to the window size.">
           <Switch checked={ui.vncScale} onChange={(v) => setUiSettings({ vncScale: v })} label="Fit to window" />
@@ -375,9 +415,14 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         </Row>
       </Card>
 
-      <Card title="Keyboard shortcuts" subtitle="Inside a terminal, plain Ctrl combinations belong to the shell, so app commands use Shift.">
+      <Card title="Keyboard shortcuts" subtitle={isMac && ui.macShortcuts ? 'On the Mac the shortcuts use Cmd. The Ctrl versions keep working too.' : 'Inside a terminal, plain Ctrl combinations belong to the shell, so app commands use Shift.'}>
+        {isMac && (
+          <Row title="Cmd shortcuts" hint="Like other Mac apps: Cmd+K, Cmd+W, Cmd+1…9. Turn off to use only the Ctrl shortcuts.">
+            <Switch checked={ui.macShortcuts} onChange={(v) => setUiSettings({ macShortcuts: v })} label="Cmd shortcuts" />
+          </Row>
+        )}
         <div className="kbd-table">
-          {SHORTCUTS.map(([k, d]) => (
+          {(isMac && ui.macShortcuts ? MAC_SHORTCUTS : SHORTCUTS).map(([k, d]) => (
             <div className="kbd-row" key={k}>
               <span>
                 {k.split(' + ').map((part, i, arr) => (
@@ -392,7 +437,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
           ))}
         </div>
         <p className="muted small" style={{ marginTop: 8 }}>
-          In an RDP session, all keys go to the remote PC. Click another tab with the mouse instead.
+          In an RDP session, all keys go to the remote PC{isMac ? ' (with “Cmd works like Ctrl”, also Cmd)' : ''}. Click another tab with the mouse instead.
         </p>
       </Card>
 
