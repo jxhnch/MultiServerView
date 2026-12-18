@@ -160,7 +160,8 @@ internal sealed class SelfUpdater
             Run("/usr/bin/ditto", "-x", "-k", zip, staging);
             var fresh = Path.Combine(staging, "MultiServerView.app");
             if (!Directory.Exists(fresh)) throw new InvalidOperationException("The update package does not contain the app.");
-            Run("/usr/bin/xattr", "-cr", fresh);
+            Run("/usr/bin/xattr", "-dr", "com.apple.quarantine", fresh);
+            Run("/usr/bin/codesign", "--force", "--deep", "--sign", "-", fresh);
             Run("/usr/bin/codesign", "--verify", "--deep", "--strict", fresh);
             Relaunch($"""
                 while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
