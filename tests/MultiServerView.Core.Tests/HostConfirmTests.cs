@@ -20,6 +20,21 @@ public sealed class HostConfirmTests : IDisposable
         Assert.Equal(HostKeyTrust.Mismatch, vault.PeekHostKey("server", 22, "SHA256:b"));
     }
 
+    [Fact]
+    public void Old_settings_get_the_rdp_warning_once_and_keep_a_later_no()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        File.WriteAllText(path, "{\"rdpWarnOnCertificate\":false}");
+        var store = new AppSettingsStore(path);
+        Assert.True(store.Current.RdpWarnOnCertificate);
+        Assert.False(store.Current.McpLocalFiles);
+        var changed = store.Current;
+        changed.RdpWarnOnCertificate = false;
+        store.Save(changed);
+        Assert.False(new AppSettingsStore(path).Current.RdpWarnOnCertificate);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
