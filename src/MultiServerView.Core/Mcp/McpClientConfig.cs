@@ -22,6 +22,7 @@ public sealed record McpConfigResult(
 public static class McpClientConfig
 {
     public const string ServerKey = "multiserverview";
+    private const string McpRemotePackage = "mcp-remote@0.19.0";
 
     private static readonly string[] GlobalClients = ["codex", "cursor", "antigravity", "desktop"];
     private static readonly UTF8Encoding Utf8NoBom = new(false);
@@ -160,7 +161,8 @@ public static class McpClientConfig
         "desktop" => new JsonObject
         {
             ["command"] = "npx",
-            ["args"] = new JsonArray("-y", "mcp-remote", url, "--allow-http", "--header", $"Authorization:Bearer {token}")
+            ["args"] = new JsonArray("-y", McpRemotePackage, url, "--allow-http", "--header", "Authorization:${MSV_MCP_AUTH}"),
+            ["env"] = new JsonObject { ["MSV_MCP_AUTH"] = $"Bearer {token}" }
         },
         "vscode" => new JsonObject
         {

@@ -131,7 +131,7 @@ public sealed class McpClientConfigTests : IDisposable
         var entry = doc["mcpServers"]!["multiserverview"]!.AsObject();
         Assert.Equal("npx", entry["command"]!.GetValue<string>());
         var args = entry["args"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
-        Assert.Equal(new[] { "-y", "mcp-remote", "http://127.0.0.1:7676/mcp", "--allow-http", "--header", "Authorization:Bearer tok-desk" }, args);
+        Assert.Equal(new[] { "-y", "mcp-remote@0.19.0", "http://127.0.0.1:7676/mcp", "--allow-http", "--header", "Authorization:${MSV_MCP_AUTH}" }, args);
     }
 
     [Theory]

@@ -30,7 +30,7 @@ export function LogsPage({ toast }: { toast: (msg: string, kind?: 'ok' | 'error'
       <div className="page-head">
         <div>
           <h1>Logs</h1>
-          <p className="muted">When which host was connected and whether it worked. Stays on this PC only – without passwords and without terminal content.</p>
+          <p className="muted">When which host was connected and whether it worked. Stays on this PC only – without passwords and without terminal content. For AI tools, the command or file path they used is listed too.</p>
         </div>
         <div className="head-actions">
           <button onClick={() => void load()}>Refresh</button>

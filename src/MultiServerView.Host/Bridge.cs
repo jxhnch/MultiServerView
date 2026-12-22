@@ -81,9 +81,10 @@ public sealed class Bridge : IDisposable
             return result;
         }
         var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens,
-            () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited);
+            () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited, history);
         _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
         _mcp.Apply(settings.Current);
+        CleanupStaleEditFolders();
     }
 
     /// <summary>Resolves jump hosts (including credentials from identities and keys) for connection chains.</summary>
@@ -1587,6 +1588,19 @@ public sealed class Bridge : IDisposable
                     try { Directory.Delete(old, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* still in use */ }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort */ }
+    }
+
+    private static void CleanupStaleEditFolders()
+    {
+        try
+        {
+            var root = Path.Combine(PrivateTempRoot(), "edit");
+            if (!Directory.Exists(root)) return;
+            foreach (var old in Directory.EnumerateDirectories(root))
+                if (Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddDays(-1))
+                    try { Directory.Delete(old, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>A new, empty private temporary folder for files dragged out of the window; folders of earlier drags older than a day are removed.</summary>
