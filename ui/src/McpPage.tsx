@@ -56,7 +56,7 @@ const CLIENTS: Client[] = [
     intro: 'Clients that only start local programs can use the small mcp-remote bridge (needs Node.js). Add this to their MCP configuration:',
     where: 'Claude Desktop: %APPDATA%\\Claude\\claude_desktop_config.json',
     snippet: (url, token) =>
-      j({ mcpServers: { multiserverview: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } }),
+      j({ mcpServers: { multiserverview: { command: 'npx', args: ['-y', 'mcp-remote@0.19.0', url, '--allow-http', '--header', 'Authorization:${MSV_MCP_AUTH}'], env: { MSV_MCP_AUTH: `Bearer ${token}` } } } }),
   },
   {
     id: 'other',

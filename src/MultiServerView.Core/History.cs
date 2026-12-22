@@ -75,6 +75,17 @@ public sealed class HistoryStore
         return entry.Id;
     }
 
+    public void Record(string name, string kind, bool ok, string message)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_gate)
+        {
+            _items.Add(new HistoryEntry { ServerName = name, Kind = kind, StartedAt = now, EndedAt = now, Result = ok ? "ok" : "error", Message = message });
+            if (_items.Count > MaxEntries) _items.RemoveRange(0, _items.Count - MaxEntries);
+            Save();
+        }
+    }
+
     public void End(string id, bool ok, string message = "")
     {
         lock (_gate)

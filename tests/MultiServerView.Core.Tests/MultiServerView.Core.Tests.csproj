@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MultiServerView.Core\MultiServerView.Core.csproj" />
+    <ProjectReference Include="..\..\src\MultiServerView.Host\MultiServerView.Host.csproj" />
   </ItemGroup>
 
 </Project>

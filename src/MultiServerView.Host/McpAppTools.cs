@@ -19,6 +19,7 @@ internal sealed class McpAppTools : IMcpExtraTools
 
     private readonly VaultStore _vault;
     private readonly string _dataDir;
+    private readonly HistoryStore? _history;
     private readonly Func<string, JsonElement, Task<object?>> _bridge;
     private readonly TerminalHub _terminals;
     private readonly ScreenHub _screens;
@@ -52,8 +53,9 @@ internal sealed class McpAppTools : IMcpExtraTools
         _tools.ContainsKey(name) && (!_readOnly() || ReadOnlyTools.Contains(name)) && (!_workspaceLimited() || !GlobalTools.Contains(name));
 
     public McpAppTools(VaultStore vault, Func<string, JsonElement, Task<object?>> bridge, Action<Action<object>> subscribeEvents, ScreenHub screens,
-        Func<bool>? readOnly = null, Func<string, bool>? workspaceAllowed = null, Func<bool>? workspaceLimited = null)
+        Func<bool>? readOnly = null, Func<string, bool>? workspaceAllowed = null, Func<bool>? workspaceLimited = null, HistoryStore? history = null)
     {
+        _history = history;
         _vault = vault;
         _dataDir = Path.GetFullPath(Path.GetDirectoryName(vault.FilePath) ?? "");
         _screens = screens;
@@ -83,7 +85,17 @@ internal sealed class McpAppTools : IMcpExtraTools
         if (!Visible(name)) throw new InvalidOperationException(_readOnly() && !ReadOnlyTools.Contains(name)
             ? "The MCP server is in read-only mode. Turn it off in MultiServerView (AI tools) to use this tool."
             : "This tool is not available because the MCP server is limited to some workspaces.");
-        var result = await _tools[name].Run(args, ct);
+        object? result;
+        try
+        {
+            result = await _tools[name].Run(args, ct);
+        }
+        catch (Exception ex)
+        {
+            Audit(name, args, ex.Message);
+            throw;
+        }
+        Audit(name, args, null);
         return result switch
         {
             null => new McpToolOutput("Done."),
@@ -92,6 +104,19 @@ internal sealed class McpAppTools : IMcpExtraTools
             JsonNode n => new McpToolOutput(n.ToJsonString(Json.Options)),
             _ => new McpToolOutput(JsonSerializer.Serialize(result, Json.Options))
         };
+    }
+
+    private static readonly string[] SecretArguments = ["password", "passphrase", "private_key", "content"];
+
+    private void Audit(string name, JsonObject args, string? error)
+    {
+        if (_history == null || ReadOnlyTools.Contains(name) || name.StartsWith("screen_", StringComparison.Ordinal) || name is "terminal_key" or "terminal_read" or "terminal_close") return;
+        var shown = new JsonObject();
+        foreach (var (key, value) in args)
+            shown[key] = SecretArguments.Contains(key) ? "***" : value?.DeepClone();
+        var text = $"{name} {shown.ToJsonString()}";
+        if (text.Length > 500) text = text[..500] + "…";
+        _history.Record("AI tool", "mcp", error == null, error == null ? text : $"{text} — {error}");
     }
 
     // ------------------------------------------------------------------------------------------------ Registration
@@ -152,9 +177,11 @@ internal sealed class McpAppTools : IMcpExtraTools
             var oldHost = s.Host;
             var oldPort = s.Port;
             var oldProto = s.Protocol;
+            var oldJump = s.JumpHostId;
             ApplyHostFields(s, a, creating: false);
             // Changing the connection target must never forward previously saved credentials to a different host/endpoint.
-            var targetChanged = !string.Equals(oldHost, s.Host, StringComparison.OrdinalIgnoreCase) || oldPort != s.Port || oldProto != s.Protocol;
+            var targetChanged = !string.Equals(oldHost, s.Host, StringComparison.OrdinalIgnoreCase) || oldPort != s.Port || oldProto != s.Protocol
+                || (s.JumpHostId.Length > 0 && s.JumpHostId != oldJump);
             if (targetChanged)
             {
                 if (!a.ContainsKey("password")) s.Password = "";
@@ -281,7 +308,10 @@ internal sealed class McpAppTools : IMcpExtraTools
             {
                 var localDir = Req(a, "local_dir");
                 EnsureNotAppDataPath(localDir);
-                return WithSftp(Req(a, "host"), sid => Call("sftp.download", new { sessionId = sid, transferId = NewId(), remotePaths = Strings(a, "remote_paths"), localDir }));
+                var remotePaths = Strings(a, "remote_paths");
+                foreach (var remote in remotePaths)
+                    EnsureNotAppDataPath(Path.Combine(localDir, remote.TrimEnd('/').Split('/').Last()), rejectAncestors: true);
+                return WithSftp(Req(a, "host"), sid => Call("sftp.download", new { sessionId = sid, transferId = NewId(), remotePaths, localDir }));
             });
         Add("make_directory", "Create a folder on an SSH host.", new() { ["host"] = Host(), ["path"] = P("string", "Folder path.") }, ["host", "path"],
             (a, _) => WithSftp(Req(a, "host"), sid => Call("sftp.mkdir", new { sessionId = sid, path = Req(a, "path") })));
@@ -419,13 +449,17 @@ internal sealed class McpAppTools : IMcpExtraTools
            || host.Equals("::1", StringComparison.OrdinalIgnoreCase)
            || host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
+    private const string DataFolderMarker = ".msv-data-folder";
+
     /// <summary>Blocks MCP local file tools from reading or modifying MultiServerView's own data folder (vault, secret.key, sync.json, settings.json).</summary>
     internal void EnsureNotAppDataPath(string path, bool rejectAncestors = false)
     {
+        if (IsDevicePath(path)) throw new UnauthorizedAccessException("Device paths (\\\\?\\ and \\\\.\\) are not allowed through MCP.");
         if (string.IsNullOrWhiteSpace(_dataDir)) return;
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var dataRoot = TrimRoot(_dataDir);
         var resolvedData = TrimRoot(PathSafety.Canonicalize(dataRoot));
+        PlaceDataFolderMarker(dataRoot);
 
         bool IsSameOrDescendant(string candidate, string root)
         {
@@ -439,12 +473,47 @@ internal sealed class McpAppTools : IMcpExtraTools
         var resolved = TrimRoot(PathSafety.Canonicalize(full));
 
         if (IsSameOrDescendant(full, dataRoot) || IsSameOrDescendant(full, resolvedData)
-            || IsSameOrDescendant(resolved, dataRoot) || IsSameOrDescendant(resolved, resolvedData))
+            || IsSameOrDescendant(resolved, dataRoot) || IsSameOrDescendant(resolved, resolvedData)
+            || IsInsideMarkedFolder(full) || IsInsideMarkedFolder(resolved))
             throw new UnauthorizedAccessException("Access to MultiServerView's own data folder is not allowed through MCP.");
 
         if (rejectAncestors && (IsSameOrDescendant(dataRoot, full) || IsSameOrDescendant(resolvedData, full)
-            || IsSameOrDescendant(dataRoot, resolved) || IsSameOrDescendant(resolvedData, resolved)))
+            || IsSameOrDescendant(dataRoot, resolved) || IsSameOrDescendant(resolvedData, resolved)
+            || ContainsMarkedFolder(full, resolvedData) || ContainsMarkedFolder(resolved, resolvedData)))
             throw new UnauthorizedAccessException("Operations on an ancestor folder containing MultiServerView's own data folder are not allowed through MCP.");
+    }
+
+    private static bool IsDevicePath(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        var p = path.TrimStart().Replace('/', '\\');
+        return p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal) || p.StartsWith(@"\??\", StringComparison.Ordinal);
+    }
+
+    private static void PlaceDataFolderMarker(string dataRoot)
+    {
+        try
+        {
+            var marker = Path.Combine(dataRoot, DataFolderMarker);
+            if (Directory.Exists(dataRoot) && !File.Exists(marker)) File.WriteAllText(marker, "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // The marker finds the data folder no matter how it is addressed (share, mapped drive, second path to the same folder).
+    private static bool IsInsideMarkedFolder(string path)
+    {
+        for (string? dir = path; !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            if (File.Exists(Path.Combine(dir, DataFolderMarker))) return true;
+        return false;
+    }
+
+    private static bool ContainsMarkedFolder(string candidate, string dataRoot)
+    {
+        var parts = dataRoot[(Path.GetPathRoot(dataRoot) ?? "").Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
+            if (File.Exists(Path.Combine(candidate, Path.Combine(parts[i..]), DataFolderMarker))) return true;
+        return false;
     }
 
     private static string TrimRoot(string p)
