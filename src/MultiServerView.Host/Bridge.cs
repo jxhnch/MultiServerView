@@ -70,8 +70,9 @@ public sealed class Bridge : IDisposable
             emit(e);
         };
         _web = new WebProxyHub(CheckHost);
-        _auto = new AutoSync(vault, source, emit, CloseEverythingForReplacedVault);
+        _auto = new AutoSync(vault, source, emit);
         _screens = new ScreenHub(emit);
+        _confirm = new ConfirmHub(emit);
         // Changes made by AI tools must show up in the window right away.
         async Task<object?> ForMcp(string method, JsonElement p)
         {
@@ -81,7 +82,8 @@ public sealed class Bridge : IDisposable
             return result;
         }
         var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens,
-            () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited, history);
+            () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited, history,
+            () => _mcp!.AllowsLocalFiles, (key, title, message) => _confirm.AskAsync(key, title, message, "Allow"));
         _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
         _mcp.Apply(settings.Current);
         CleanupStaleEditFolders();
@@ -94,7 +96,34 @@ public sealed class Bridge : IDisposable
         return s == null ? null : (s, s.Auth == AuthMethod.Key ? _vault.FindKey(s.KeyId) : null);
     }
 
-    private HostKeyTrust CheckHost(string host, int port, string fp) => _vault.CheckHostKey(host, port, fp);
+    private readonly ConfirmHub _confirm;
+
+    /// <summary>For self-tests and tests that have no window to answer: decides instead of the person.</summary>
+    public Func<string, bool>? ConfirmWithoutWindow { set => _confirm.WithoutWindow = value; }
+
+    private HostKeyTrust CheckHost(string host, int port, string fp)
+    {
+        var trust = _vault.PeekHostKey(host, port, fp);
+        if (trust != HostKeyTrust.Unconfirmed) return trust;
+        var id = VaultStore.HostKeyId(host, port);
+        var asked = _confirm.AskAsync(id, "Unknown server",
+            $"You are connecting to {id} for the first time.\n\nFingerprint: {fp}\n\nOnly trust it if this is the server you expect.", "Trust server",
+            () => { _vault.CheckHostKey(host, port, fp); _emit(new { @event = "vault.changed" }); });
+        return asked.IsCompletedSuccessfully && asked.Result ? HostKeyTrust.NewlyTrusted : HostKeyTrust.Unconfirmed;
+    }
+
+    private async Task<bool> HostConfirmedAsync(string error)
+    {
+        const string prefix = "Unknown server ";
+        var start = error.IndexOf(prefix, StringComparison.Ordinal);
+        if (start < 0) return false;
+        start += prefix.Length;
+        var end = error.IndexOf(": confirm", start, StringComparison.Ordinal);
+        if (end < 0) return false;
+        var id = error[start..end];
+        if (_confirm.Open(id) is { } open) return await open;
+        return _vault.IsUnlocked && _vault.ListKnownHosts().Any(k => k.Key == id);
+    }
 
     /// <summary>Opens a jump tunnel for RDP/VNC if needed and returns the target that is actually to be connected.</summary>
     private async Task<ServerEntry> TunnelFor(string sessionId, ServerEntry server)
@@ -143,7 +172,19 @@ public sealed class Bridge : IDisposable
                 ticket = Interlocked.Increment(ref _busySeq);
                 _busy[ticket] = (method, DateTime.UtcNow);
             }
-            var result = await DispatchAsync(method, p);
+            object? result;
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    result = await DispatchAsync(method, p);
+                    break;
+                }
+                catch (Exception ex) when (attempt < 6)
+                {
+                    if (!await HostConfirmedAsync(Friendly(ex))) throw;
+                }
+            }
             return JsonSerializer.Serialize(new { id, result }, Json.Options);
         }
         catch (Exception ex)
@@ -911,6 +952,9 @@ public sealed class Bridge : IDisposable
                 return null;
 
             // ---------------------------------------------------------- Settings, password, backup
+            case "confirm.reply":
+                _confirm.Reply(p);
+                return null;
             case "settings.get":
                 return _settings.Current;
             case "settings.save":
@@ -1913,6 +1957,7 @@ public sealed class Bridge : IDisposable
         foreach (var tid in _tunnels.Keys.ToList()) CloseTunnel(tid);
         _forwards.StopAll();
         _mcp.InvalidateConnections();
+        _confirm.DenyAll();
         CleanupDragFolders();
     }
 

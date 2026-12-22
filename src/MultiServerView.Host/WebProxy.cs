@@ -247,6 +247,11 @@ internal sealed class WebProxySession : IDisposable
         if (errors == System.Net.Security.SslPolicyErrors.None) return true;
         var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(certificate.GetRawCertData())).TrimEnd('=');
         var trust = _checkCertificate("web/" + _target.Host, _target.Port, fingerprint);
+        if (trust == HostKeyTrust.Unconfirmed)
+        {
+            _certificateProblem = VaultStore.UnknownHostMessage("web/" + _target.Host, _target.Port);
+            return false;
+        }
         if (trust == HostKeyTrust.Mismatch)
         {
             _certificateProblem = $"The certificate of {_target.Host} is different from the one saved earlier. This can mean that someone sits between you and the device. If you changed the certificate on purpose, remove the entry \"web/{_target.Host}:{_target.Port}\" on the Known hosts page and open the page again.";

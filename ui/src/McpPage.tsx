@@ -300,6 +300,24 @@ export function McpPage({ toast, workspaces = [] }: { toast: (msg: string, kind?
                 </div>
                 <div className="set-row">
                   <div className="set-label">
+                    <div className="set-title">Files on this PC</div>
+                    <div className="muted small">Lets the AI read, change, upload and download files on this PC. Off: it only works on your servers.</div>
+                  </div>
+                  <div className="set-control">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={host.mcpLocalFiles}
+                      aria-label="Files on this PC"
+                      className={'switch' + (host.mcpLocalFiles ? ' on' : '')}
+                      onClick={() => update({ mcpLocalFiles: !host.mcpLocalFiles }, true)}
+                    >
+                      <i />
+                    </button>
+                  </div>
+                </div>
+                <div className="set-row">
+                  <div className="set-label">
                     <div className="set-title">Allowed workspaces</div>
                     <div className="muted small">Restrict which hosts the AI can see and access over MCP.</div>
                   </div>

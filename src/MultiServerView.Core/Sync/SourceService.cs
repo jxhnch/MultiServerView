@@ -44,8 +44,6 @@ public enum RefreshOutcome
     /// <summary>The source had a newer state and it was taken over.</summary>
     Pulled,
 
-    /// <summary>The source uses a different master password now (changed on another device): the local vault was replaced and locked.</summary>
-    KeyChanged,
 
     Conflict,
     Offline,
@@ -293,6 +291,12 @@ public sealed class SourceService
                 return RefreshOutcome.Empty;
             }
 
+            if (_store.Exists && !_store.SameVaultAs(remote.Blob))
+            {
+                SetStatus(SourceState.Conflict, "The vault at " + Label(cfg.Mode) + " is not the one on this PC: the master password was changed on another device, or someone replaced the file. Only take it over if you expect this.");
+                return RefreshOutcome.Conflict;
+            }
+
             if (_store.IsUnlocked)
             {
                 try
@@ -303,14 +307,6 @@ public sealed class SourceService
                     Remember(cfg, remote.Version, dirty: false);
                     SetStatus(SourceState.Ready);
                     return RefreshOutcome.Pulled;
-                }
-                catch (VaultMismatchException)
-                {
-                    // the master password was changed on another device (different salt/iterations): take over the new vault and ask for the new password
-                    _store.ReplaceWithBlob(remote.Blob);
-                    Remember(cfg, remote.Version, dirty: false);
-                    SetStatus(SourceState.Ready);
-                    return RefreshOutcome.KeyChanged;
                 }
                 catch (CryptographicException)
                 {

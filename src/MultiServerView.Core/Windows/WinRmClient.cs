@@ -79,7 +79,13 @@ public sealed class WinRmClient : IDisposable
                 if (errors == System.Net.Security.SslPolicyErrors.None) return true;
                 if (checkCertificate == null) return false;
                 var fingerprint = "SHA256:" + Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(cert.GetRawCertData())).TrimEnd('=');
-                if (checkCertificate("winrm/" + pinHost, effectivePort, fingerprint) == HostKeyTrust.Mismatch)
+                var trust = checkCertificate("winrm/" + pinHost, effectivePort, fingerprint);
+                if (trust == HostKeyTrust.Unconfirmed)
+                {
+                    _certificateProblem = VaultStore.UnknownHostMessage("winrm/" + pinHost, effectivePort);
+                    return false;
+                }
+                if (trust == HostKeyTrust.Mismatch)
                 {
                     _certificateProblem = $"The certificate of {pinHost} is different from the one saved earlier. Remove \"winrm/{pinHost}:{effectivePort}\" on the Known hosts page if you changed it on purpose.";
                     return false;

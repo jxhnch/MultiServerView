@@ -188,7 +188,8 @@ export function App() {
           if (e.state !== 'conflict') setConflictHidden(false);
         } else if (e.event === 'mcp.status') setMcpRunning(e.running);
         else if (e.event === 'vault.changed') void refresh();
-        else if (e.event === 'vault.replaced') void lockAfterReplace();
+        else if (e.event === 'confirm.request')
+          void askConfirm(e.message, { title: e.title, confirmLabel: e.confirm, danger: true }).then((ok) => api.confirmReply(e.requestId, ok));
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [refresh],
@@ -197,19 +198,6 @@ export function App() {
   async function onUnlocked() {
     await refresh();
     setPhase('ready');
-  }
-
-  async function lockAfterReplace() {
-    setServers([]);
-    setKeys([]);
-    setIdentities([]);
-    setTabs([]);
-    setStatuses({});
-    setPanel(null);
-    setActive(HOME);
-    setVaultExists(true);
-    setPhase('locked');
-    toast('The vault was changed on another device (new master password). Unlock with the new password.');
   }
 
   async function lock() {

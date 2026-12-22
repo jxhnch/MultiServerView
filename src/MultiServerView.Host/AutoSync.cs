@@ -14,16 +14,14 @@ public sealed class AutoSync : IDisposable
     private readonly VaultStore _store;
     private readonly SourceService _source;
     private readonly Action<object> _emit;
-    private readonly Action _onReplaced;
     private readonly System.Threading.Timer _pushTimer;
     private readonly System.Threading.Timer _pollTimer;
 
-    public AutoSync(VaultStore store, SourceService source, Action<object> emit, Action onReplaced)
+    public AutoSync(VaultStore store, SourceService source, Action<object> emit)
     {
         _store = store;
         _source = source;
         _emit = emit;
-        _onReplaced = onReplaced;
         _pushTimer = new System.Threading.Timer(_ => _ = PushQuietlyAsync(), null, Timeout.Infinite, Timeout.Infinite);
         _pollTimer = new System.Threading.Timer(_ => _ = RefreshQuietlyAsync(), null, TimeSpan.FromSeconds(45), TimeSpan.FromSeconds(45));
         _store.Changed += OnChanged;
@@ -81,10 +79,6 @@ public sealed class AutoSync : IDisposable
         {
             case RefreshOutcome.Pulled when _store.IsUnlocked:
                 _emit(new { @event = "vault.changed" });
-                break;
-            case RefreshOutcome.KeyChanged:
-                _onReplaced();
-                _emit(new { @event = "vault.replaced" });
                 break;
         }
         EmitStatus(_source.Status);

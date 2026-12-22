@@ -177,7 +177,13 @@ public sealed class RdpWebProxy : IDisposable
                     if (errors == SslPolicyErrors.None) return true;
                     if (_checkCertificate == null) return false;
                     var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(remoteCert.GetRawCertData())).TrimEnd('=');
-                    if (_checkCertificate("rdp/" + pinHost, pinPort, fingerprint) == HostKeyTrust.Mismatch)
+                    var trust = _checkCertificate("rdp/" + pinHost, pinPort, fingerprint);
+                    if (trust == HostKeyTrust.Unconfirmed)
+                    {
+                        certProblem = VaultStore.UnknownHostMessage("rdp/" + pinHost, pinPort);
+                        return false;
+                    }
+                    if (trust == HostKeyTrust.Mismatch)
                     {
                         certProblem = $"The RDP certificate of {pinHost} changed. Remove \"rdp/{pinHost}:{pinPort}\" on Known hosts if expected.";
                         return false;

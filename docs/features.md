@@ -11,7 +11,7 @@
 
 ## Connections
 
-**SSH terminal.** A real terminal (xterm.js) with password or key login, host key verification (trust on first use), 10 color schemes, selectable fonts, and a password prompt after a failed login, just like PuTTY.
+**SSH terminal.** A real terminal (xterm.js) with password or key login, host key verification (a new server's fingerprint has to be confirmed once), 10 color schemes, selectable fonts, and a password prompt after a failed login, just like PuTTY.
 
 **RDP.** The native Windows RDP control (the same one `mstsc` and mRemoteNG use) right inside a tab. In the Linux and macOS apps, RDP is drawn inside the app, with extras for working on a Mac (all adjustable under Settings, *Remote Desktop in the app*):
 

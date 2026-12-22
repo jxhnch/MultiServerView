@@ -134,6 +134,7 @@ public sealed partial class MainForm
     {
         try
         {
+            _bridge.ConfirmWithoutWindow = _ => true;
             using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(150));
             await SmokeSteps();
         }

@@ -30,7 +30,7 @@ public sealed class McpGuardTests : IAsyncLifetime
         listener.Stop();
         _bridge = HostBootstrap.Create(Data, new Platform(), _ => { }, _ => new NoRdp());
         await Invoke("vault.create", new { password = Master });
-        await Invoke("settings.save", new { mcpEnabled = true, mcpPort = _port, mcpToken = _token });
+        await Invoke("settings.save", new { mcpEnabled = true, mcpLocalFiles = true, mcpPort = _port, mcpToken = _token });
     }
 
     public Task DisposeAsync()
@@ -99,6 +99,32 @@ public sealed class McpGuardTests : IAsyncLifetime
         var vault = new VaultStore(Path.Combine(Data, "vault.msv"));
         vault.Unlock(Master);
         Assert.Equal("", vault.List().Single(s => s.Name == "web").Password);
+    }
+
+    [Fact]
+    public async Task Files_on_this_pc_are_closed_until_switched_on()
+    {
+        var note = Path.Combine(_root, "note.txt");
+        File.WriteAllText(note, "hello");
+        await Invoke("settings.save", new { mcpEnabled = true, mcpPort = _port, mcpToken = _token });
+        Assert.False((await Tool("local_read_file", new { path = note })).Ok);
+        Assert.False((await Tool("upload_file", new { host = "x", local_paths = new[] { note }, remote_dir = "/tmp" })).Ok);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_saved_identity_password_needs_the_users_yes(bool allow)
+    {
+        var asked = new List<string>();
+        _bridge.ConfirmWithoutWindow = message => { asked.Add(message); return allow; };
+        await Invoke("identities.save", new { name = "admin", username = "root", password = "secret-3" });
+        var added = await Tool("add_host", new { name = "diag", host = "192.0.2.66", identity = "admin" });
+        Assert.Equal(allow, added.Ok);
+        Assert.Contains("192.0.2.66", Assert.Single(asked));
+        var vault = new VaultStore(Path.Combine(Data, "vault.msv"));
+        vault.Unlock(Master);
+        Assert.Equal(allow, vault.List().Any(s => s.Name == "diag"));
     }
 
     [Fact]
