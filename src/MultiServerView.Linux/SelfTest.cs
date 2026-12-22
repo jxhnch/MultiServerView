@@ -43,6 +43,7 @@ internal static class SelfTest
         var emitted = new List<string>();
         var platform = new LinuxPlatform(data, _ => Task.FromResult<string?>(null), _ => Task.FromResult<string?>(null), _ => false);
         using var bridge = HostBootstrap.Create(data, platform, e => { lock (emitted) emitted.Add(JsonSerializer.Serialize(e, Json.Options)); }, _ => new NoEmbeddedRdp());
+        bridge.ConfirmWithoutWindow = _ => true;
 
         var id = 0;
         async Task<JsonElement> Call(string method, object? args = null)
@@ -98,7 +99,7 @@ internal static class SelfTest
             Check("Local files: create, rename, list", listing.GetProperty("entries").EnumerateArray().Any(e => e.GetProperty("name").GetString() == "b.txt"));
 
             // MCP server over real HTTP
-            await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpEnabled = true, mcpPort = 47689, mcpToken = "" });
+            await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpLocalFiles = true, mcpEnabled = true, mcpPort = 47689, mcpToken = "" });
             var token = (await Call("settings.get")).GetProperty("mcpToken").GetString() ?? "";
             using var http = new HttpClient();
             using var req = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:47689/mcp") { Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json") };
@@ -150,7 +151,7 @@ internal static class SelfTest
             // read-only mode and the workspace limit must cover the AI tools too
             await Call("servers.save", new { name = "ws-a", host = "10.9.0.1", protocol = "ssh", username = "u", workspace = "Allowed" });
             await Call("servers.save", new { name = "ws-b", host = "10.9.0.2", protocol = "ssh", username = "u", workspace = "Secret" });
-            async Task SaveMcp(bool readOnly, string[] workspaces) => await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpEnabled = true, mcpPort = 47689, mcpToken = token, mcpReadOnly = readOnly, mcpAllowedWorkspaces = workspaces });
+            async Task SaveMcp(bool readOnly, string[] workspaces) => await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpLocalFiles = true, mcpEnabled = true, mcpPort = 47689, mcpToken = token, mcpReadOnly = readOnly, mcpAllowedWorkspaces = workspaces });
             await SaveMcp(true, []);
             string ListNow()
             {

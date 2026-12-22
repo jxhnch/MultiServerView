@@ -49,7 +49,7 @@ export type HostEvent =
   | { event: 'rdp.status'; sessionId: string; state: 'connecting' | 'connected' | 'disconnected'; message: string }
   | { event: 'web.status'; sessionId: string; state: '' | 'connecting' | 'connected' | 'error'; message: string; url: string; canGoBack: boolean; canGoForward: boolean }
   | { event: 'source.status'; kind: string; state: 'local' | 'ready' | 'pending' | 'conflict' | 'error'; message: string; lastSaved?: string | null }
-  | { event: 'vault.replaced' }
+  | { event: 'confirm.request'; requestId: string; title: string; message: string; confirm: string }
   | { event: 'forward.status'; ruleId: string; running: boolean; error: string | null }
   | { event: 'sftp.progress'; sessionId: string; transferId: string; name: string; done: number; total: number; finished: boolean }
   | { event: 'sftp.externalSaved'; sessionId: string; name: string; error: string | null }
@@ -206,7 +206,7 @@ function loadMock(): MockState {
     snippets: [],
     forwards: [],
     history: [],
-    settings: { sshKeepAliveSeconds: 30, sshConnectTimeoutSeconds: 15, recordSessions: false, recordFolder: '', rdpColorDepth: 32, rdpClipboard: true, rdpDrives: false, rdpDynamicResize: true, rdpWarnOnCertificate: false, mcpEnabled: false, mcpPort: 7676, mcpToken: '', mcpReadOnly: false, mcpAllowedWorkspaces: [] },
+    settings: { sshKeepAliveSeconds: 30, sshConnectTimeoutSeconds: 15, recordSessions: false, recordFolder: '', rdpColorDepth: 32, rdpClipboard: true, rdpDrives: false, rdpDynamicResize: true, rdpWarnOnCertificate: true, mcpEnabled: false, mcpPort: 7676, mcpToken: '', mcpReadOnly: false, mcpLocalFiles: false, mcpAllowedWorkspaces: [] },
     source: { configured: false, mode: 'local', folder: '', url: '', anonKey: '', email: '', hasPassword: false, lastSaved: null },
   };
 }
@@ -1128,6 +1128,7 @@ export const api = {
   /** Creates the recordings folder if needed and shows it in the file manager. */
   sshShowRecordFolder: () => call<void>('ssh.showRecordFolder'),
   mcpStatus: () => call<{ running: boolean; error: string | null }>('mcp.status'),
+  confirmReply: (requestId: string, ok: boolean) => call<void>('confirm.reply', { requestId, ok }),
   mcpScreenReply: (requestId: string, ok: boolean, result?: unknown, error?: string) => call<void>('mcp.screenReply', { requestId, ok, result, error }),
   mcpConfigure: (client: string, action: 'status' | 'add' | 'remove', workspace?: string) =>
     call<McpConfigStatus>('mcp.configure', { client, action, ...(workspace ? { workspace } : {}) }),

@@ -330,7 +330,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
             <Row title="Adjust resolution automatically" hint="The remote desktop follows the window size (instead of just scaling).">
               <Switch checked={host.rdpDynamicResize} onChange={(v) => updateHost({ rdpDynamicResize: v })} label="Adjust resolution automatically" />
             </Row>
-            <Row title="Warn on certificate problems" hint="Safer, but annoying with self-signed certificates (common in company networks).">
+            <Row title="Warn on certificate problems" hint="On by default: protects against someone posing as the server. Self-signed certificates then show a warning.">
               <Switch checked={host.rdpWarnOnCertificate} onChange={(v) => updateHost({ rdpWarnOnCertificate: v })} label="Warn on certificate problems" />
             </Row>
           </>

@@ -142,6 +142,7 @@ export interface HostSettings {
   mcpPort: number;
   mcpToken: string;
   mcpReadOnly: boolean;
+  mcpLocalFiles: boolean;
   mcpAllowedWorkspaces: string[];
 }
 

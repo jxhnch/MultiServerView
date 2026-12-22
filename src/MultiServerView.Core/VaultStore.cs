@@ -17,7 +17,10 @@ public enum HostKeyTrust
     NewlyTrusted,
 
     /// <summary>Known host but a different fingerprint - possible attack or the server was set up again.</summary>
-    Mismatch
+    Mismatch,
+
+    /// <summary>Not known yet and the user has not confirmed the fingerprint.</summary>
+    Unconfirmed
 }
 
 /// <summary>
@@ -750,6 +753,18 @@ public sealed class VaultStore
     // ------------------------------------------------------------------ Known Hosts (Trust on first use)
 
     public static string HostKeyId(string host, int port) => $"{host.Trim().ToLowerInvariant()}:{port}";
+
+    public static string UnknownHostMessage(string host, int port) =>
+        $"Unknown server {HostKeyId(host, port)}: confirm its fingerprint in the MultiServerView window, then connect again.";
+
+    public HostKeyTrust PeekHostKey(string host, int port, string fingerprint)
+    {
+        lock (_gate)
+        {
+            if (!Data().KnownHosts.TryGetValue(HostKeyId(host, port), out var known)) return HostKeyTrust.Unconfirmed;
+            return KnownFingerprints(known).Contains(fingerprint) ? HostKeyTrust.Trusted : HostKeyTrust.Mismatch;
+        }
+    }
 
     public HostKeyTrust CheckHostKey(string host, int port, string fingerprint)
     {

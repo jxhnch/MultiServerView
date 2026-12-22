@@ -29,6 +29,7 @@ public sealed class McpService : IMcpBackend, IDisposable
     private string _token = "";
     private int _port;
     private bool _readOnly;
+    private bool _localFiles;
     private HashSet<string> _allowedWorkspaces = new(StringComparer.OrdinalIgnoreCase);
     private long _lastActivityTick = long.MinValue;
 
@@ -44,6 +45,8 @@ public sealed class McpService : IMcpBackend, IDisposable
     }
 
     public bool IsReadOnly { get { lock (_gate) return _readOnly; } }
+
+    public bool AllowsLocalFiles { get { lock (_gate) return _localFiles; } }
 
     /// <summary>true = only some workspaces are visible to AI tools.</summary>
     public bool IsWorkspaceLimited { get { lock (_gate) return _allowedWorkspaces.Count > 0; } }
@@ -71,6 +74,7 @@ public sealed class McpService : IMcpBackend, IDisposable
             var nextAllowed = new HashSet<string>(settings.McpAllowedWorkspaces ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             var policyChanged = _readOnly != settings.McpReadOnly || !_allowedWorkspaces.SetEquals(nextAllowed);
             _readOnly = settings.McpReadOnly;
+            _localFiles = settings.McpLocalFiles;
             _allowedWorkspaces = nextAllowed;
             if (settings.McpEnabled && _listener != null && _port == settings.McpPort && _token == settings.McpToken)
             {

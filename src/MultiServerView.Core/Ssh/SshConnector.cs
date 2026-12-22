@@ -68,6 +68,10 @@ public static class SshConnector
                     e.CanTrust = true;
                     info?.Invoke($"New host key stored ({e.HostKeyName}) {fp}");
                     break;
+                case HostKeyTrust.Unconfirmed:
+                    e.CanTrust = false;
+                    error = VaultStore.UnknownHostMessage(server.Host, effectivePort);
+                    break;
                 default:
                     e.CanTrust = false;
                     error =

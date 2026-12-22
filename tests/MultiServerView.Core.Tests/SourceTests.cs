@@ -211,7 +211,9 @@ public class SourceTests : IDisposable
         main.Store.ChangePassword("main-password", "brand-new-password");
         await main.Source.PushAsync();
 
-        Assert.Equal(RefreshOutcome.KeyChanged, await second.Source.RefreshAsync());
+        Assert.Equal(RefreshOutcome.Conflict, await second.Source.RefreshAsync());
+        Assert.True(second.Store.IsUnlocked);
+        await second.Source.ResolveAsync("source");
         Assert.False(second.Store.IsUnlocked);
         Assert.Throws<WrongPasswordException>(() => second.Store.Unlock("main-password"));
         second.Store.Unlock("brand-new-password");

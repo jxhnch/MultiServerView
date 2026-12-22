@@ -34,7 +34,7 @@ public sealed class AppSettings
     public bool RdpDynamicResize { get; set; } = true;
 
     /// <summary>Warn on certificate problems of the server (safer, but annoying with self-signed certificates).</summary>
-    public bool RdpWarnOnCertificate { get; set; }
+    public bool RdpWarnOnCertificate { get; set; } = true;
 
     /// <summary>Local MCP server for AI tools (off by default). Listens on 127.0.0.1 only and needs <see cref="McpToken"/>.</summary>
     public bool McpEnabled { get; set; }
@@ -42,6 +42,9 @@ public sealed class AppSettings
     public int McpPort { get; set; } = 7676;
 
     public string McpToken { get; set; } = "";
+
+    /// <summary>AI tools may read and write files on this PC (also upload and download).</summary>
+    public bool McpLocalFiles { get; set; }
 
     public const string McpNoWorkspace = "(none)";
 
@@ -119,6 +122,8 @@ public sealed class AppSettingsStore
         public string McpToken { get; set; } = "";
         public string McpTokenProtected { get; set; } = "";
         public bool McpReadOnly { get; set; }
+        public bool McpLocalFiles { get; set; }
+        public int Version { get; set; }
         public List<string> McpAllowedWorkspaces { get; set; } = new();
     }
 
@@ -153,7 +158,8 @@ public sealed class AppSettingsStore
                     RdpClipboard = d.RdpClipboard,
                     RdpDrives = d.RdpDrives,
                     RdpDynamicResize = d.RdpDynamicResize,
-                    RdpWarnOnCertificate = d.RdpWarnOnCertificate,
+                    RdpWarnOnCertificate = d.Version < 1 || d.RdpWarnOnCertificate,
+                    McpLocalFiles = d.McpLocalFiles,
                     McpEnabled = d.McpEnabled,
                     McpPort = d.McpPort,
                     McpToken = token,
@@ -161,7 +167,7 @@ public sealed class AppSettingsStore
                     McpAllowedWorkspaces = d.McpAllowedWorkspaces ?? new List<string>()
                 };
                 s.Normalize();
-                if (migrated) WriteFile(s);
+                if (migrated || d.Version < 1) WriteFile(s);
                 return s;
             }
         }
@@ -196,6 +202,8 @@ public sealed class AppSettingsStore
             McpToken = _protector == null ? settings.McpToken : "",
             McpTokenProtected = _protector != null && settings.McpToken.Length > 0 ? _protector.Protect(settings.McpToken) : "",
             McpReadOnly = settings.McpReadOnly,
+            McpLocalFiles = settings.McpLocalFiles,
+            Version = 1,
             McpAllowedWorkspaces = settings.McpAllowedWorkspaces
         };
 

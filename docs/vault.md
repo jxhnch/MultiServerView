@@ -46,7 +46,7 @@ So a second device simply picks the same place and takes the vault that is alrea
 
 - On Windows the local vault file is `%APPDATA%\MultiServerView\vault.msv`, encrypted with a key derived from your master password.
 - Private SSH keys are never sent back to the UI after import. Connections run entirely in the host process.
-- SSH host keys use trust on first use. If the key of a known host changes, the connection is **refused** (you can reset the key in the host dialog).
+- An unknown SSH host key or self-signed certificate (web, WinRM, RDP in the app) has to be confirmed once in the window. If the key of a known host changes, the connection is **refused** (you can reset the key in the host dialog).
 - VNC runs through a local bridge that only listens on `127.0.0.1` and protects every connection with a one-time token.
 - The browser development mode (`npm run dev`) stores demo data unencrypted and is only meant for UI development.
 - If you use the MCP server, read [AI tools](ai-tools.md#security).

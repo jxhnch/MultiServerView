@@ -38,6 +38,14 @@ internal sealed class McpAppTools : IMcpExtraTools
         "screen_list", "screen_screenshot", "list_terminals",
     };
 
+    private static readonly HashSet<string> LocalFileTools = new(StringComparer.Ordinal)
+    {
+        "upload_file", "download_file", "local_list", "local_read_file", "local_write_file", "local_make_directory", "local_rename", "local_delete",
+    };
+
+    private readonly Func<bool> _localFiles;
+    private readonly Func<string, string, string, Task<bool>>? _confirm;
+
     /// <summary>Tools that are not tied to one host or could bypass workspace limits. With a workspace limit they are not offered at all.</summary>
     private static readonly HashSet<string> GlobalTools = new(StringComparer.Ordinal)
     {
@@ -50,11 +58,15 @@ internal sealed class McpAppTools : IMcpExtraTools
     };
 
     private bool Visible(string name) =>
-        _tools.ContainsKey(name) && (!_readOnly() || ReadOnlyTools.Contains(name)) && (!_workspaceLimited() || !GlobalTools.Contains(name));
+        _tools.ContainsKey(name) && (!_readOnly() || ReadOnlyTools.Contains(name)) && (!_workspaceLimited() || !GlobalTools.Contains(name))
+        && (!LocalFileTools.Contains(name) || _localFiles());
 
     public McpAppTools(VaultStore vault, Func<string, JsonElement, Task<object?>> bridge, Action<Action<object>> subscribeEvents, ScreenHub screens,
-        Func<bool>? readOnly = null, Func<string, bool>? workspaceAllowed = null, Func<bool>? workspaceLimited = null, HistoryStore? history = null)
+        Func<bool>? readOnly = null, Func<string, bool>? workspaceAllowed = null, Func<bool>? workspaceLimited = null, HistoryStore? history = null,
+        Func<bool>? localFiles = null, Func<string, string, string, Task<bool>>? confirm = null)
     {
+        _localFiles = localFiles ?? (() => false);
+        _confirm = confirm;
         _history = history;
         _vault = vault;
         _dataDir = Path.GetFullPath(Path.GetDirectoryName(vault.FilePath) ?? "");
@@ -82,6 +94,8 @@ internal sealed class McpAppTools : IMcpExtraTools
     public async Task<McpToolOutput> CallAsync(string name, JsonObject args, CancellationToken ct)
     {
         if (!_vault.IsUnlocked) throw new InvalidOperationException("The vault is locked. Unlock MultiServerView first.");
+        if (LocalFileTools.Contains(name) && !_localFiles())
+            throw new InvalidOperationException("AI tools may not use files on this PC. The user can allow it in MultiServerView (AI tools).");
         if (!Visible(name)) throw new InvalidOperationException(_readOnly() && !ReadOnlyTools.Contains(name)
             ? "The MCP server is in read-only mode. Turn it off in MultiServerView (AI tools) to use this tool."
             : "This tool is not available because the MCP server is limited to some workspaces.");
@@ -104,6 +118,18 @@ internal sealed class McpAppTools : IMcpExtraTools
             JsonNode n => new McpToolOutput(n.ToJsonString(Json.Options)),
             _ => new McpToolOutput(JsonSerializer.Serialize(result, Json.Options))
         };
+    }
+
+    private async Task ConfirmIdentityUse(ServerEntry s)
+    {
+        if (s.IdentityId.Length == 0) return;
+        var identity = _vault.ListIdentities().FirstOrDefault(i => i.Id == s.IdentityId);
+        if (identity == null || identity.Password.Length == 0) return;
+        var via = s.JumpHostId.Length > 0 ? $" through the jump host \"{_vault.Find(s.JumpHostId)?.Name}\"" : "";
+        var port = s.Port > 0 ? s.Port : ServerEntry.DefaultPort(s.Protocol);
+        var message = $"An AI tool wants to use the identity \"{identity.Name}\" (user {identity.Username}) for \"{s.Name}\" at {s.Host}:{port} ({s.Protocol.ToString().ToLowerInvariant()}){via}.\n\nThe saved password of this identity will be sent to that address.";
+        if (_confirm == null || !await _confirm($"identity|{s.IdentityId}|{s.Host}|{port}|{s.JumpHostId}", "Allow this login?", message))
+            throw new InvalidOperationException("The user did not allow using this identity for this address.");
     }
 
     private static readonly string[] SecretArguments = ["password", "passphrase", "private_key", "content"];
@@ -169,6 +195,7 @@ internal sealed class McpAppTools : IMcpExtraTools
         {
             var s = new ServerEntry();
             ApplyHostFields(s, a, creating: true);
+            await ConfirmIdentityUse(s);
             return Redact(await Call("servers.save", s));
         });
         Add("update_host", "Change settings of a saved host. Only the given fields change.", Merge(new JsonObject { ["target"] = P("string", "Name or id of the host to change.") }, hostFields()), ["target"], async (a, _) =>
@@ -178,6 +205,7 @@ internal sealed class McpAppTools : IMcpExtraTools
             var oldPort = s.Port;
             var oldProto = s.Protocol;
             var oldJump = s.JumpHostId;
+            var oldIdentity = s.IdentityId;
             ApplyHostFields(s, a, creating: false);
             // Changing the connection target must never forward previously saved credentials to a different host/endpoint.
             var targetChanged = !string.Equals(oldHost, s.Host, StringComparison.OrdinalIgnoreCase) || oldPort != s.Port || oldProto != s.Protocol
@@ -192,6 +220,7 @@ internal sealed class McpAppTools : IMcpExtraTools
                     if (!a.ContainsKey("auth")) s.Auth = AuthMethod.Password;
                 }
             }
+            if (targetChanged || s.IdentityId != oldIdentity) await ConfirmIdentityUse(s);
             return Redact(await Call("servers.save", s));
         });
         Add("delete_host", "Delete a host from the vault.", new() { ["host"] = Host() }, ["host"], async (a, _) =>
