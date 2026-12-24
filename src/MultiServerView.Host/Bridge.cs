@@ -50,9 +50,11 @@ public sealed class Bridge : IDisposable
     private readonly List<Action<object>> _eventTaps = new();
     private readonly ScreenHub _screens;
     private (UpdateInfo Info, DateTimeOffset At)? _cachedUpdate;
+    private readonly InstalledVersion? _installedVersion;
 
-    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform)
+    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform, InstalledVersion? installedVersion = null)
     {
+        _installedVersion = installedVersion;
         _platform = platform;
         _vault = vault;
         _history = history;
@@ -629,6 +631,8 @@ public sealed class Bridge : IDisposable
                 _cachedUpdate = info != null ? (info, DateTimeOffset.UtcNow) : null;
                 return new { current, available = info != null, version = info?.Version ?? "", notes = info?.Notes ?? "", pageUrl = info?.PageUrl ?? "", canInstall = info?.SetupUrl != null && _platform.CanSelfUpdate, installHint = _platform.UpdateHint };
             }
+            case "update.finished":
+                return new { version = _installedVersion?.TakeUpdate(AppVersion, _vault.Exists) };
             case "update.install":
             {
                 var cached = _cachedUpdate;

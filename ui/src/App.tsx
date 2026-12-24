@@ -148,10 +148,10 @@ export function App() {
   }, []);
 
   // ---------------------------------------------------------------- Toasts
-  const toast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok') => {
+  const toast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok', ms = kind === 'error' ? 7000 : 3200) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, msg, kind }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), kind === 'error' ? 7000 : 3200);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), ms);
   }, []);
 
   // ---------------------------------------------------------------- Loading
@@ -693,6 +693,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
+  const finishedAsked = useRef(false);
+  useEffect(() => {
+    if (!isNative || phase === 'loading' || finishedAsked.current) return;
+    finishedAsked.current = true;
+    void api
+      .updateFinished()
+      .then((u) => (u.version ? toast(`Update successful. You now have version ${u.version}.`, 'ok', 10_000) : undefined))
+      .catch(() => undefined);
+  }, [phase, toast]);
+
   // Once per start: look for a newer version (can be switched off in Settings).
   const updateAsked = useRef(false);
   useEffect(() => {
@@ -957,11 +967,21 @@ export function App() {
   }
 
   // ---------------------------------------------------------------- Render
+  const toastsEl = (
+    <div className="toasts" role="status">
+      {toasts.map((t) => (
+        <div key={t.id} className={'toast ' + t.kind}>
+          {t.msg}
+        </div>
+      ))}
+    </div>
+  );
   if (phase === 'loading') return <div className={`fill center muted ${themeClass}`}>Loading…</div>;
   if (phase === 'locked')
     return (
       <div className={`fill ${themeClass}`}>
         <Unlock exists={vaultExists} onDone={onUnlocked} onVaultInstalled={() => setVaultExists(true)} />
+        {toastsEl}
       </div>
     );
 
@@ -1380,13 +1400,7 @@ export function App() {
         />
       )}
 
-      <div className="toasts">
-        {toasts.map((t) => (
-          <div key={t.id} className={'toast ' + t.kind}>
-            {t.msg}
-          </div>
-        ))}
-      </div>
+      {toastsEl}
       {!isNative && <div className="devbadge">Browser mock (unencrypted)</div>}
     </div>
   );

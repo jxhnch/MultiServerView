@@ -628,6 +628,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return { platform: 'browser', customTitleBar: true, canSelfUpdate: false };
     case 'update.check':
       return { current: 'dev', available: false, version: '', notes: '', pageUrl: '', canInstall: false };
+    case 'update.finished':
+      return { version: null };
     case 'update.install':
       return onlyNative('Updating');
     case 'rdp.external':
@@ -1150,6 +1152,8 @@ export const api = {
     call<McpConfigStatus>('mcp.configure', { client, action, ...(workspace ? { workspace } : {}) }),
   mcpConfigureAll: () => call<Record<string, McpConfigStatus>>('mcp.configure', { client: '', action: 'statusAll' }),
   updateCheck: () => call<UpdateStatus>('update.check'),
+  /** The version the app was just updated to; only filled at the first start after an update. */
+  updateFinished: () => call<{ version: string | null }>('update.finished'),
   updateInstall: () => call<void>('update.install'),
 
   identitiesList: () => call<Identity[]>('identities.list'),

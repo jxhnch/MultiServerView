@@ -64,6 +64,7 @@ A two-pane file browser in the style of WinSCP. The left pane works on your PC t
 
 ## Working with sessions
 
+- **Updates:** the app looks for a new version at the start, installs it on request and says after the restart that the update worked.
 - **Host does not answer:** an RDP tab says after a few seconds what is wrong (machine off, port closed, Tailscale not running) and can start Tailscale and connect again with one click.
 - **Jump hosts:** chain one or more SSH hosts for SSH, SFTP, tunnels, VNC, RDP and web hosts.
 - **Port forwarding:** local (`-L`), remote (`-R`) and SOCKS5 (`-D`), start and stop with one click.

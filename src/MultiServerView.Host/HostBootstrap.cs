@@ -1,5 +1,6 @@
 using MultiServerView.Core;
 using MultiServerView.Core.Sync;
+using MultiServerView.Core.Update;
 
 namespace MultiServerView.Host;
 
@@ -16,6 +17,6 @@ public static class HostBootstrap
         var appSettings = new AppSettingsStore(Path.Combine(dataDir, "settings.json"), platform.Secrets);
         var rdp = rdpFactory(() => appSettings.Current);
         var history = new HistoryStore(Path.Combine(dataDir, "history.json"));
-        return new Bridge(vault, source, history, appSettings, rdp, emit, platform);
+        return new Bridge(vault, source, history, appSettings, rdp, emit, platform, new InstalledVersion(Path.Combine(dataDir, "last-version.txt")));
     }
 }
