@@ -149,58 +149,16 @@ public sealed class RdpWebProxy : IDisposable
             return;
         }
 
-        using var tcp = new TcpClient { NoDelay = true };
-        Stream network;
-        byte[] x224Response;
-        SslStream tls;
-        byte[] cert;
-        var certProblem = "";
-        try
-        {
-            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            connectCts.CancelAfter(TimeSpan.FromSeconds(15));
-            await tcp.ConnectAsync(host, port, connectCts.Token);
-            network = tcp.GetStream();
-
-            // X.224 connection request / confirm (TPKT framed, still in clear text)
-            await network.WriteAsync(req.X224, connectCts.Token);
-            x224Response = await ReadTpktAsync(network, connectCts.Token);
-
-            tls = new SslStream(network, false);
-            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-            {
-                TargetHost = pinHost,
-                EnabledSslProtocols = SslProtocols.None,
-                RemoteCertificateValidationCallback = (_, remoteCert, _, errors) =>
-                {
-                    if (remoteCert == null) return false;
-                    if (errors == SslPolicyErrors.None) return true;
-                    if (_checkCertificate == null) return false;
-                    var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(remoteCert.GetRawCertData())).TrimEnd('=');
-                    var trust = _checkCertificate("rdp/" + pinHost, pinPort, fingerprint);
-                    if (trust == HostKeyTrust.Unconfirmed)
-                    {
-                        certProblem = VaultStore.UnknownHostMessage("rdp/" + pinHost, pinPort);
-                        return false;
-                    }
-                    if (trust == HostKeyTrust.Mismatch)
-                    {
-                        certProblem = $"The RDP certificate of {pinHost} changed. Remove \"rdp/{pinHost}:{pinPort}\" on Known hosts if expected.";
-                        return false;
-                    }
-                    return true;
-                },
-            }, connectCts.Token);
-            cert = tls.RemoteCertificate?.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert) ?? throw new InvalidOperationException("The server sent no certificate.");
-        }
+        Target server;
+        try { server = await ConnectAsync(req.X224, host, port, pinHost, pinPort, ct); }
         catch (Exception ex)
         {
-            var errMsg = !string.IsNullOrEmpty(certProblem) ? certProblem : ex is OperationCanceledException ? "Connection timed out." : ex.Message;
-            await SendAsync(ws, RdpCleanPath.EncodeError(502, errMsg), ct);
+            await SendAsync(ws, RdpCleanPath.EncodeError(502, ex.Message), ct);
             return;
         }
 
-        using (tls)
+        var (tls, x224Response, cert) = (server.Tls, server.X224Response, server.Certificate);
+        using (server)
         {
             await SendAsync(ws, RdpCleanPath.EncodeResponse(x224Response, cert, $"{host}:{port}"), ct);
 
@@ -229,6 +187,77 @@ public sealed class RdpWebProxy : IDisposable
             await Task.WhenAny(up, down);
             relayCts.Cancel();
             try { await Task.WhenAll(up, down); } catch (Exception) { /* ended */ }
+        }
+    }
+
+    private sealed record Target(TcpClient Tcp, SslStream Tls, byte[] X224Response, byte[] Certificate) : IDisposable
+    {
+        public void Dispose()
+        {
+            Tls.Dispose();
+            Tcp.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Opens the connection up to the TLS handshake and closes it again. The RDP client in the page only learns "bad gateway" when
+    /// something is wrong; this way the caller gets the real reason and an unknown certificate can be confirmed before connecting.
+    /// </summary>
+    public async Task CheckServerAsync(string host, int port, string? pinHost = null, int? pinPort = null)
+    {
+        byte[] request = { 3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0 }; // X.224 connection request: TLS or CredSSP
+        using var server = await ConnectAsync(request, host, port, pinHost ?? host, pinPort ?? port, _cts.Token);
+    }
+
+    private async Task<Target> ConnectAsync(byte[] x224Request, string host, int port, string pinHost, int pinPort, CancellationToken ct)
+    {
+        var certProblem = "";
+        var tcp = new TcpClient { NoDelay = true };
+        SslStream? tls = null;
+        try
+        {
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(TimeSpan.FromSeconds(15));
+            await tcp.ConnectAsync(host, port, connectCts.Token);
+            var network = tcp.GetStream();
+
+            // X.224 connection request / confirm (TPKT framed, still in clear text)
+            await network.WriteAsync(x224Request, connectCts.Token);
+            var x224Response = await ReadTpktAsync(network, connectCts.Token);
+
+            tls = new SslStream(network, false);
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = pinHost,
+                EnabledSslProtocols = SslProtocols.None,
+                RemoteCertificateValidationCallback = (_, remoteCert, _, errors) =>
+                {
+                    if (remoteCert == null) return false;
+                    if (errors == SslPolicyErrors.None) return true;
+                    if (_checkCertificate == null) return false;
+                    var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(remoteCert.GetRawCertData())).TrimEnd('=');
+                    var trust = _checkCertificate("rdp/" + pinHost, pinPort, fingerprint);
+                    if (trust == HostKeyTrust.Unconfirmed)
+                    {
+                        certProblem = VaultStore.UnknownHostMessage("rdp/" + pinHost, pinPort);
+                        return false;
+                    }
+                    if (trust == HostKeyTrust.Mismatch)
+                    {
+                        certProblem = $"The RDP certificate of {pinHost} changed. Remove \"rdp/{pinHost}:{pinPort}\" on Known hosts if expected.";
+                        return false;
+                    }
+                    return true;
+                },
+            }, connectCts.Token);
+            var cert = tls.RemoteCertificate?.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert) ?? throw new InvalidOperationException("The server sent no certificate.");
+            return new Target(tcp, tls, x224Response, cert);
+        }
+        catch (Exception ex)
+        {
+            tls?.Dispose();
+            tcp.Dispose();
+            throw new InvalidOperationException(certProblem.Length > 0 ? certProblem : ex is OperationCanceledException ? "Connection timed out." : ex.Message, ex);
         }
     }
 

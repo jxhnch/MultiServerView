@@ -586,6 +586,7 @@ public sealed class Bridge : IDisposable
                     var effective = await TunnelFor(sessionId, server);
                     var proxy = _rdpWeb ??= new RdpWebProxy(CheckHost);
                     var rdpPort = server.Port > 0 ? server.Port : 3389;
+                    await proxy.CheckServerAsync(effective.Host, effective.Port > 0 ? effective.Port : 3389, server.Host, rdpPort);
                     var url = proxy.Register(effective.Host, effective.Port > 0 ? effective.Port : 3389, server.Host, rdpPort);
                     var user = server.Username ?? "";
                     var domain = "";

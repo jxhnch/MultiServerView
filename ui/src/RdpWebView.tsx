@@ -157,7 +157,7 @@ export function RdpWebView({
 
     void (async () => {
       try {
-        const [{ Backend, init, displayControl, RdpFileTransferProvider }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
+        const [{ Backend, init, displayControl, credentialsCallback, RdpFileTransferProvider }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
         await init('warn');
         if (cancelled) return;
 
@@ -180,14 +180,12 @@ export function RdpWebView({
         const size = desktopSize(box, getUiSettings().rdpQuality);
         const config = ui
           .configBuilder()
-          .withUsername(info.username)
-          .withPassword(info.password)
-          .withServerDomain(info.domain)
           .withDestination(`${info.host}:${server.port || 3389}`)
           .withProxyAddress(info.url)
           .withAuthToken('local')
           .withDesktopSize({ width: size.width, height: size.height })
           .withExtension(displayControl(true))
+          .withExtension(credentialsCallback(() => ({ username: info.username, password: info.password, domain: info.domain || undefined })))
           .build();
         const clipboard = hostSettings ? hostSettings.rdpClipboard : false;
         if (clipboard && getUiSettings().rdpFileDrop) {
