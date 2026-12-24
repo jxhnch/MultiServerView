@@ -67,8 +67,8 @@ internal sealed class RdpManager : IRdpController, IDisposable
     public void Open(string sessionId, ServerEntry server, Rectangle bounds) =>
         OnUi(() => OpenCore(sessionId, server, bounds));
 
-    public void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default) =>
-        OnUi(() => LayoutCore(sessionId, bounds, visible, cutout));
+    public void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default, int cutoutRadius = 0) =>
+        OnUi(() => LayoutCore(sessionId, bounds, visible, cutout, cutoutRadius));
 
     public void FullScreen(string sessionId) =>
         OnUi(() =>
@@ -220,7 +220,7 @@ internal sealed class RdpManager : IRdpController, IDisposable
         }
     }
 
-    private void LayoutCore(string id, Rectangle bounds, bool visible, Rectangle cutout)
+    private void LayoutCore(string id, Rectangle bounds, bool visible, Rectangle cutout, int cutoutRadius)
     {
         if (!_sessions.TryGetValue(id, out var s)) return;
 
@@ -230,7 +230,7 @@ internal sealed class RdpManager : IRdpController, IDisposable
             s.BoxSize = bounds.Size;
             if (s.FullScreen) return;
             s.Host.Bounds = bounds;
-            SetCutout(s.Host, bounds, cutout);
+            SetCutout(s.Host, bounds, cutout, cutoutRadius);
             s.Host.Visible = !_suspended;
             s.Host.BringToFront();
             if (_settings().RdpDynamicResize) QueueResolutionUpdate(s, bounds.Size);
@@ -242,11 +242,10 @@ internal sealed class RdpManager : IRdpController, IDisposable
     }
 
     /// <summary>Leaves a hole in the control where the UI shows a menu; the rest of the remote screen stays visible.</summary>
-    private static void SetCutout(Control host, Rectangle bounds, Rectangle cutout)
+    private static void SetCutout(Control host, Rectangle bounds, Rectangle cutout, int radius)
     {
         var old = host.Region;
-        cutout.Intersect(bounds);
-        if (cutout.IsEmpty)
+        if (!cutout.IntersectsWith(bounds))
         {
             if (old == null) return;
             host.Region = null;
@@ -255,7 +254,18 @@ internal sealed class RdpManager : IRdpController, IDisposable
         {
             var region = new Region(new Rectangle(Point.Empty, bounds.Size));
             cutout.Offset(-bounds.X, -bounds.Y);
-            region.Exclude(cutout);
+            var d = Math.Min(radius * 2, Math.Min(cutout.Width, cutout.Height));
+            if (d < 2) region.Exclude(cutout);
+            else
+            {
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                path.AddArc(cutout.Left, cutout.Top, d, d, 180, 90);
+                path.AddArc(cutout.Right - d, cutout.Top, d, d, 270, 90);
+                path.AddArc(cutout.Right - d, cutout.Bottom - d, d, d, 0, 90);
+                path.AddArc(cutout.Left, cutout.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+                region.Exclude(path);
+            }
             host.Region = region;
         }
         old?.Dispose();

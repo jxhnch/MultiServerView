@@ -605,8 +605,11 @@ public sealed class Bridge : IDisposable
                 }
             }
             case "rdp.layout":
-                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"), p.TryGetProperty("cutout", out var cutout) && cutout.ValueKind == JsonValueKind.Object ? Bounds(cutout) : default);
+            {
+                var hasCutout = p.TryGetProperty("cutout", out var cutout) && cutout.ValueKind == JsonValueKind.Object;
+                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"), hasCutout ? Bounds(cutout) : default, hasCutout ? Math.Clamp(Int(cutout, "radius", 0), 0, 100) : 0);
                 return null;
+            }
             case "rdp.fullscreen":
                 _rdp.FullScreen(Str(p, "sessionId"));
                 return null;

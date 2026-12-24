@@ -57,6 +57,7 @@ function RdpNativeView({
   const [message, setMessage] = useState('');
   const [diagnosis, setDiagnosis] = useState<HostDiagnosis | null>(null);
   const showNative = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const menuRect = useRef<MenuRect | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [note, setNote] = useState('');
@@ -86,7 +87,7 @@ function RdpNativeView({
     const visible = activeRef.current && showNative.current;
     const m = menuRect.current;
     const d = window.devicePixelRatio || 1;
-    const cutout = m && { x: Math.floor(m.left * d), y: Math.floor(m.top * d), w: Math.ceil(m.width * d) + 1, h: Math.ceil(m.height * d) + 1 };
+    const cutout = m && { x: Math.floor(m.left * d), y: Math.floor(m.top * d), w: Math.ceil(m.width * d), h: Math.ceil(m.height * d), radius: Math.round(m.radius * d) };
     if (r) void api.rdpLayout(tabId, r, visible, cutout).catch(() => undefined);
     else if (!visible) void api.rdpLayout(tabId, { x: 0, y: 0, w: 1, h: 1 }, false).catch(() => undefined);
   }, [rect, tabId]);
@@ -193,6 +194,7 @@ function RdpNativeView({
     onExternal: () => void api.rdpExternal(server.id).catch(fail),
     onMenuRect: (r) => {
       menuRect.current = r;
+      setMenuOpen(r !== null);
       pushLayout();
     },
   });
@@ -212,7 +214,7 @@ function RdpNativeView({
         </>
       }
     >
-      <div className="rdp-box" ref={boxRef}>
+      <div className={'rdp-box' + (menuOpen && status === 'connected' ? ' menu-open' : '')} ref={boxRef}>
         {status !== 'connected' && (
           <div className="overlay-msg">
             {status === 'connecting' && <div className="muted">Connecting to {server.host} …</div>}

@@ -3047,6 +3047,10 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
   z-index: 8000;
   background: #000;
 }
+/* Shines through at the smoothed corners of the menu, where the native screen has its hole */
+.rdp-box.menu-open {
+  background: var(--surface);
+}
 .rdp-bar-note {
   font-size: 13px;
   color: #ffd479;

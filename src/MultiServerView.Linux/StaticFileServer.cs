@@ -140,7 +140,7 @@ internal sealed class NoEmbeddedRdp : IRdpController
     public void Open(string sessionId, ServerEntry server, System.Drawing.Rectangle bounds) =>
         throw new InvalidOperationException("RDP inside the app is only available in the Windows version. Use \"Open in RDP client\" (needs xfreerdp or Remmina).");
 
-    public void Layout(string sessionId, System.Drawing.Rectangle bounds, bool visible, System.Drawing.Rectangle cutout = default) { }
+    public void Layout(string sessionId, System.Drawing.Rectangle bounds, bool visible, System.Drawing.Rectangle cutout = default, int cutoutRadius = 0) { }
     public void Close(string sessionId) { }
     public void CloseAll() { }
     public void SetSuspended(bool suspended) { }

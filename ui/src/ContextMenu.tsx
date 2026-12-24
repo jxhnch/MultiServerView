@@ -15,6 +15,8 @@ export interface MenuRect {
   top: number;
   width: number;
   height: number;
+  /** Of the rounded corners. */
+  radius: number;
 }
 
 /** Right-click menu at the mouse position. Closes on a click outside, Escape, scrolling or switching windows. */
@@ -30,7 +32,8 @@ export function ContextMenu({ x, y, items, onClose, onPlaced }: { x: number; y: 
     const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
     const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
     setPos({ left, top });
-    onPlaced?.({ left, top, width, height });
+    // not getBoundingClientRect: the menu is still a little smaller while it opens (animation)
+    onPlaced?.({ left, top, width: el.offsetWidth, height: el.offsetHeight, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y]);
 

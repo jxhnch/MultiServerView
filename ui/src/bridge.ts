@@ -1129,7 +1129,7 @@ export const api = {
   hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),
   tailscaleStart: () => call<{ state: string }>('tailscale.start'),
   rdpOpen: (sessionId: string, serverId: string, r: Rect) => call<void>('rdp.open', { sessionId, serverId, ...r }),
-  rdpLayout: (sessionId: string, r: Rect, visible: boolean, cutout: Rect | null = null) => call<void>('rdp.layout', { sessionId, ...r, visible, cutout }),
+  rdpLayout: (sessionId: string, r: Rect, visible: boolean, cutout: (Rect & { radius: number }) | null = null) => call<void>('rdp.layout', { sessionId, ...r, visible, cutout }),
   rdpFullscreen: (sessionId: string) => call<void>('rdp.fullscreen', { sessionId }),
   rdpKeys: (sessionId: string, combo: string) => call<void>('rdp.keys', { sessionId, combo }),
   rdpType: (sessionId: string, text: string) => call<{ skipped: number }>('rdp.type', { sessionId, text }),

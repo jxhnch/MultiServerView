@@ -12,7 +12,8 @@ public interface IRdpController
     void Open(string sessionId, ServerEntry server, Rectangle bounds);
 
     /// <param name="cutout">Part of the area that stays free for the UI (an open menu), empty = none.</param>
-    void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default);
+    /// <param name="cutoutRadius">Radius of its rounded corners.</param>
+    void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default, int cutoutRadius = 0);
     void Close(string sessionId);
     void CloseAll();
 
