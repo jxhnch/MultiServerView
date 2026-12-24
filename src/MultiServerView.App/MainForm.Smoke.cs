@@ -94,7 +94,7 @@ public sealed partial class MainForm
         {
             var saved = await Call("servers.save", new { name = "smoke-session", host = parts[0], port = int.Parse(parts[1]), protocol = "rdp", username = parts[2], password = parts[3] });
             await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
-            await Js("location.reload()");
+            Emit(new { @event = "vault.changed" });
             Check("RDP session: host in the list", await WaitFor("[...document.querySelectorAll('.hcard')].some(e => e.textContent.includes('smoke-session'))", 20), saved.GetProperty("id").GetString()!);
             await Js("[...document.querySelectorAll('.hcard')].find(e => e.textContent.includes('smoke-session')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
             var connected = await WaitFor(status, 60);
@@ -590,7 +590,7 @@ public sealed partial class MainForm
         // 6. Change the master password, lock, unlock with the new password
         await Call("vault.changePassword", new { oldPassword = "smoke-test-pw-1", newPassword = "smoke-test-pw-2" });
         await Call("vault.lock");
-        await Js("location.reload()");
+        Emit(new { @event = "vault.changed" });
         Check("After restarting the interface: unlock screen", await WaitFor("document.querySelector('.unlock-card')"));
         await Js(@"(() => {
           const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
