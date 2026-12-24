@@ -590,7 +590,7 @@ public sealed partial class MainForm
         // 6. Change the master password, lock, unlock with the new password
         await Call("vault.changePassword", new { oldPassword = "smoke-test-pw-1", newPassword = "smoke-test-pw-2" });
         await Call("vault.lock");
-        Emit(new { @event = "vault.changed" });
+        await Js("location.reload()");
         Check("After restarting the interface: unlock screen", await WaitFor("document.querySelector('.unlock-card')"));
         await Js(@"(() => {
           const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
