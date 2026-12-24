@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
+using MultiServerView.App.Rdp;
 using MultiServerView.Core;
 using MultiServerView.Core.Ssh;
 using MultiServerView.Core.Sync;
@@ -74,6 +75,11 @@ public sealed partial class MainForm
     /// <summary>A real RDP sign-in (the runner itself): the "Remote" menu, typing, the cutout for the menu and full screen.</summary>
     private async Task SmokeRdpAsync()
     {
+        var swiss = LoadKeyboardLayout("00000807", 0x80);
+        string Typed(char c) => string.Join(" ", (KeyboardText.Keys(c, swiss) ?? Array.Empty<Core.Net.RdpKeyEvent>()).Where(e => !e.Up).Select(e => e.KeyData.ToString("X")));
+        Check("Typing with the Swiss layout: z, Z, @, + and the dead key ^", (Typed('z'), Typed('Z'), Typed('@'), Typed('+'), Typed('^')) == ("15", "2A 15", "138 3", "2A 2", "D 39"),
+            $"{Typed('z')} | {Typed('Z')} | {Typed('@')} | {Typed('+')} | {Typed('^')}");
+
         var cfg = Environment.GetEnvironmentVariable("MSV_SMOKE_RDP");
         if (string.IsNullOrWhiteSpace(cfg))
         {
@@ -111,18 +117,14 @@ public sealed partial class MainForm
 
             var proof = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "msv-rdp.txt");
             File.Delete(proof);
+            await Menu("Run");
+            await Task.Delay(3000);
             string id;
             lock (_tap) id = JsonDocument.Parse(_tap.Last(t => t.Contains("rdp.status") && t.Contains("\"connected\""))).RootElement.GetProperty("sessionId").GetString()!;
-            for (var v = 0; v < 3; v++)
-            {
-                Rdp.RdpManager.Variant = v;
-                await Menu("Run");
-                await Task.Delay(4000);
-                ScreenShot($"diag-{v}.png");
-                await Call("rdp.type", new { sessionId = id, text = $"cmd /c echo Typed-OK>\"{proof}{v}\"\n" });
-                await Task.Delay(4000);
-                Check($"DIAG {v} {Rdp.RdpManager.Diag}", File.Exists(proof + v), File.Exists(proof + v) ? File.ReadAllText(proof + v) : "no file");
-            }
+            var typed = await Call("rdp.type", new { sessionId = id, text = $"cmd /c echo Typed-OK>\"{proof}\"\n" });
+            Check("RDP session: Win+R from the menu and typed text arrive on the remote PC", await Until(() => File.Exists(proof), 15), $"skipped {typed.GetProperty("skipped").GetInt32()}");
+            Check("RDP session: the text is complete", File.Exists(proof) && File.ReadAllText(proof).Trim() == "Typed-OK", File.Exists(proof) ? File.ReadAllText(proof).Trim() : "no file");
+
             await Menu("Ctrl + Alt + Del");
             await Task.Delay(3000);
             ScreenShot("08-rdp-ctrl-alt-del.png");
@@ -149,6 +151,9 @@ public sealed partial class MainForm
             await Task.Delay(1000);
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "LoadKeyboardLayoutW")]
+    private static extern IntPtr LoadKeyboardLayout(string id, uint flags);
 
     private void DesktopShot(string name)
     {

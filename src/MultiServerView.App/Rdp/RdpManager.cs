@@ -108,22 +108,10 @@ internal sealed class RdpManager : IRdpController, IDisposable
         throw new InvalidOperationException("The RDP session is not connected.");
     }
 
-    public static int Variant; public static string Diag = "";
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetFocus();
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr h);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder b, int n);
-    private delegate bool Cb(IntPtr h, IntPtr l);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr h, Cb cb, IntPtr l);
-    private static string Cls(IntPtr h) { var b = new System.Text.StringBuilder(99); GetClassName(h, b, 99); return h + ":" + b; }
-    private static IntPtr FindInput(IntPtr root) { var r = IntPtr.Zero; EnumChildWindows(root, (h, _) => { if (Cls(h).EndsWith(":IHWindowClass")) r = h; return true; }, IntPtr.Zero); return r; }
     private static void Send(RdpSession s, IReadOnlyList<RdpKeyEvent> events)
     {
         // The control only passes on keys while it has the keyboard focus
         if (!s.Host.ContainsFocus) s.Host.Focus();
-        if (Variant > 0) { SetFocus(FindInput(s.Host.Handle)); }
-        Diag = $"v{Variant} contains={s.Host.ContainsFocus} focus={Cls(GetFocus())} fg={Cls(GetForegroundWindow())} input={Cls(FindInput(s.Host.Handle))}";
-        if (Variant == 2) { ((IMsRdpClientNonScriptable)s.Ocx).SendKeys(events.Count, events.Select(e => e.Up).ToArray(), events.Select(e => e.Key.ScanCode | (e.Key.Extended ? 0x100 : 0)).ToArray()); return; }
         ((IMsRdpClientNonScriptable)s.Ocx).SendKeys(events.Count, events.Select(e => e.Up).ToArray(), events.Select(e => e.KeyData).ToArray());
     }
 

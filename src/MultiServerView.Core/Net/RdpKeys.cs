@@ -12,11 +12,13 @@ public readonly record struct RdpKey(int ScanCode, bool Extended = false)
     public static readonly RdpKey Space = new(0x39);
 }
 
-public readonly record struct RdpKeyEvent(RdpKey Key, bool Up, bool AltHeld = false)
+public readonly record struct RdpKeyEvent(RdpKey Key, bool Up)
 {
-    /// <summary>The lParam of WM_KEYDOWN / WM_KEYUP, the format the Windows RDP control expects.</summary>
-    public int KeyData =>
-        1 | (Key.ScanCode & 0xFF) << 16 | (Key.Extended ? 1 << 24 : 0) | (AltHeld ? 1 << 29 : 0) | (Up ? unchecked((int)0xC0000000) : 0);
+    /// <summary>
+    /// What SendKeys of the Windows RDP control expects: the plain scan code, 0x100 marks an extended key.
+    /// The documentation asks for the lParam of WM_KEYDOWN instead, but the control silently ignores that.
+    /// </summary>
+    public int KeyData => Key.ScanCode | (Key.Extended ? 0x100 : 0);
 }
 
 /// <summary>Key combinations of the "Remote" menu for the Windows RDP control (the other systems send them from the UI).</summary>
@@ -44,11 +46,6 @@ public static class RdpKeys
         Combos.TryGetValue(id, out var keys) ? Press(keys) : throw new ArgumentException("Unknown key combination.");
 
     /// <summary>Presses the keys in order and releases them in reverse order.</summary>
-    public static IReadOnlyList<RdpKeyEvent> Press(params RdpKey[] keys)
-    {
-        var alt = keys.Contains(RdpKey.Alt) && !keys.Contains(RdpKey.Ctrl);
-        return keys.Select(k => new RdpKeyEvent(k, false, alt))
-            .Concat(keys.Reverse().Select(k => new RdpKeyEvent(k, true, alt && k != RdpKey.Alt)))
-            .ToList();
-    }
+    public static IReadOnlyList<RdpKeyEvent> Press(params RdpKey[] keys) =>
+        keys.Select(k => new RdpKeyEvent(k, false)).Concat(keys.Reverse().Select(k => new RdpKeyEvent(k, true))).ToList();
 }

@@ -8,12 +8,13 @@ namespace MultiServerView.App.Rdp;
 internal static class KeyboardText
 {
     /// <summary>null = this layout has no key for the character.</summary>
-    public static IReadOnlyList<RdpKeyEvent>? Keys(char c)
+    public static IReadOnlyList<RdpKeyEvent>? Keys(char c) => Keys(c, GetKeyboardLayout(0));
+
+    internal static IReadOnlyList<RdpKeyEvent>? Keys(char c, IntPtr layout)
     {
         if (c == '\n') return RdpKeys.Press(RdpKey.Enter);
         if (c == '\t') return RdpKeys.Press(RdpKey.Tab);
 
-        var layout = GetKeyboardLayout(0);
         var mapped = VkKeyScanEx(c, layout);
         if (mapped == -1) return null;
         var vk = (uint)(mapped & 0xFF);

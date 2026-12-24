@@ -32,11 +32,10 @@ public class RdpKeysTests
     }
 
     [Fact]
-    public void Key_data_has_the_layout_of_a_windows_key_message()
+    public void Key_data_is_the_scan_code_with_a_mark_for_extended_keys()
     {
-        Assert.Equal(0x01530001, new RdpKeyEvent(new RdpKey(0x53, true), false).KeyData);
-        Assert.Equal(unchecked((int)0xC01D0001), new RdpKeyEvent(RdpKey.Ctrl, true).KeyData);
-        Assert.Equal(0x203E0001, RdpKeys.Combo("alt+f4")[1].KeyData);
+        Assert.Equal(0x153, new RdpKeyEvent(new RdpKey(0x53, true), false).KeyData);
+        Assert.Equal(0x1D, new RdpKeyEvent(RdpKey.Ctrl, true).KeyData);
     }
 
     [Fact]
