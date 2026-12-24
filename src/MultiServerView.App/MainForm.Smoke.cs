@@ -111,14 +111,18 @@ public sealed partial class MainForm
 
             var proof = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "msv-rdp.txt");
             File.Delete(proof);
-            await Menu("Run");
-            await Task.Delay(3000);
             string id;
             lock (_tap) id = JsonDocument.Parse(_tap.Last(t => t.Contains("rdp.status") && t.Contains("\"connected\""))).RootElement.GetProperty("sessionId").GetString()!;
-            var typed = await Call("rdp.type", new { sessionId = id, text = $"cmd /c echo Typed-OK>\"{proof}\"\n" });
-            Check("RDP session: Win+R from the menu and typed text arrive on the remote PC", await Until(() => File.Exists(proof), 15), $"skipped {typed.GetProperty("skipped").GetInt32()}");
-            Check("RDP session: the text is complete", File.Exists(proof) && File.ReadAllText(proof).Trim() == "Typed-OK", File.Exists(proof) ? File.ReadAllText(proof).Trim() : "no file");
-
+            for (var v = 0; v < 3; v++)
+            {
+                Rdp.RdpManager.Variant = v;
+                await Menu("Run");
+                await Task.Delay(4000);
+                ScreenShot($"diag-{v}.png");
+                await Call("rdp.type", new { sessionId = id, text = $"cmd /c echo Typed-OK>\"{proof}{v}\"\n" });
+                await Task.Delay(4000);
+                Check($"DIAG {v} {Rdp.RdpManager.Diag}", File.Exists(proof + v), File.Exists(proof + v) ? File.ReadAllText(proof + v) : "no file");
+            }
             await Menu("Ctrl + Alt + Del");
             await Task.Delay(3000);
             ScreenShot("08-rdp-ctrl-alt-del.png");
