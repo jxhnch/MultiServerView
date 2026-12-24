@@ -910,29 +910,6 @@ public sealed class Bridge : IDisposable
                 var result = await drag;
                 return new { delivered = result.Delivered, error = result.Error, inside = result.Inside, x = result.X, y = result.Y };
             }
-            case "sftp.mountInfo":
-            {
-                var drive = _platform.RemoteDrive;
-                if (drive == null) return new { supported = false, available = false, reason = "", drive = (string?)null };
-                var available = drive.IsAvailable(out var reason);
-                return new { supported = true, available, reason, drive = drive.Mounted(Str(p, "sessionId")) };
-            }
-            case "sftp.mount":
-            {
-                var sessionId = Str(p, "sessionId");
-                var drive = _platform.RemoteDrive ?? throw new InvalidOperationException("Mounting is not supported on this system.");
-                if (!drive.IsAvailable(out var reason)) throw new InvalidOperationException(reason);
-                var session = Sftp(p);
-                var label = Opt(p, "label");
-                var root = drive.Mounted(sessionId) ?? await Task.Run(() => drive.Mount(sessionId, label, session));
-                var remote = Opt(p, "path").Trim('/').Replace('/', '\\');
-                if (!(p.TryGetProperty("noOpen", out var noOpen) && noOpen.ValueKind == JsonValueKind.True))
-                    _platform.OpenFolder(remote.Length == 0 ? root : root + remote);
-                return new { drive = root };
-            }
-            case "sftp.unmount":
-                _platform.RemoteDrive?.Unmount(Str(p, "sessionId"));
-                return null;
             case "sftp.openExternal":
                 await OpenExternalAsync(Str(p, "sessionId"), Sftp(p), Str(p, "path"));
                 return null;
@@ -1741,7 +1718,6 @@ public sealed class Bridge : IDisposable
 
     private void CloseSftp(string sessionId)
     {
-        _platform.RemoteDrive?.Unmount(sessionId);
         if (_external.TryRemove(sessionId, out var edits)) lock (edits) foreach (var e in edits) e.Dispose();
         if (_sftp.TryRemove(sessionId, out var s)) s.Dispose();
         if (_historyIds.TryRemove(sessionId, out var hid)) _history.End(hid, true);

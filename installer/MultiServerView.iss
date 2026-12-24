@@ -36,6 +36,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 Name: "addtopath"; Description: "Add the command &msv to the PATH (open your servers from any terminal: msv)"; GroupDescription: "Command line:"
 
+[InstallDelete]
+Type: files; Name: "{app}\DokanNet.dll"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
