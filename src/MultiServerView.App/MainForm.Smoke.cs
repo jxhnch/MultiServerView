@@ -99,7 +99,7 @@ public sealed partial class MainForm
             await Js("[...document.querySelectorAll('.hcard')].find(e => e.textContent.includes('smoke-session')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
             var connected = await WaitFor(status, 60);
             Check("RDP session: signed in", connected);
-            await Task.Delay(20000); // first sign-in: Windows creates the profile
+            await Task.Delay(35000); // first sign-in: Windows creates the profile
             ScreenShot("06-rdp-session.png");
             if (!connected) return;
 
@@ -141,6 +141,7 @@ public sealed partial class MainForm
         finally
         {
             await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('smoke-session'))?.querySelector('.x')?.click()");
+            await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
             await Task.Delay(1000);
         }
     }
@@ -604,6 +605,9 @@ public sealed partial class MainForm
         Check("Save/read snippets", (await Call("snippets.list")).GetArrayLength() == 1);
         Check("Read history", (await Call("history.list")).ValueKind == JsonValueKind.Array);
 
+        // Before the next session: that one asks for a password in a dialog, which would keep the keyboard focus
+        await SmokeRdpAsync();
+
         // 8. RDP: create the native Windows control in a tab (no server needed - it is enough that it starts)
         await Js("[...document.querySelectorAll('.hcard')].find(e => e.textContent.includes('smoke-rdp')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         Check("RDP tab opened", await WaitFor("document.querySelector('.rdp-box')", 10));
@@ -620,8 +624,6 @@ public sealed partial class MainForm
         await Shot("04-rdp-html.png");
         ScreenShot("05-rdp-window.png");
 
-
-        await SmokeRdpAsync();
 
         // 8b. Real SSH server (OpenSSH on Windows): terminal, SFTP, jump host, port forwarding through the complete C# layer
         await SmokeSshAsync();
