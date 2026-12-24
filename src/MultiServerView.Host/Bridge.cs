@@ -547,6 +547,14 @@ public sealed class Bridge : IDisposable
                 CloseTunnel(Str(p, "sessionId"));
                 return null;
 
+            case "host.diagnose":
+            {
+                var server = _vault.FindResolved(Str(p, "serverId")) ?? throw new KeyNotFoundException("Server not found.");
+                return await HostDiagnosis.RunAsync(server, TimeSpan.FromSeconds(6));
+            }
+            case "tailscale.start":
+                return new { state = (await Tailscale.StartAsync(TimeSpan.FromSeconds(25))).State };
+
             // ---------------------------------------------------------- RDP
             case "rdp.open":
             {

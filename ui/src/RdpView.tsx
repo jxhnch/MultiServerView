@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getPlatform, isNative, onEvent, type Rect } from './bridge';
+import { api, getPlatform, isNative, onEvent, type HostDiagnosis, type Rect } from './bridge';
+import { HostUnreachable } from './HostCheck';
 import { RdpWebView } from './RdpWebView';
 import { SessionFrame } from './SessionFrame';
 import type { Server, SessionStatus } from './types';
@@ -52,6 +53,7 @@ function RdpNativeView({
   const boxRef = useRef<HTMLDivElement>(null);
   const [status, setStatusState] = useState<SessionStatus>('connecting');
   const [message, setMessage] = useState('');
+  const [diagnosis, setDiagnosis] = useState<HostDiagnosis | null>(null);
   const showNative = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -88,6 +90,8 @@ function RdpNativeView({
       return;
     }
     let cancelled = false;
+    let connected = false;
+    setDiagnosis(null);
     setStatus('connecting');
     showNative.current = true;
 
@@ -101,9 +105,25 @@ function RdpNativeView({
       });
     });
 
+    // The Windows control tries for a long time and then only says that it failed: ask at the same time whether the host is there.
+    api
+      .hostDiagnose(server.id)
+      .then((d) => {
+        if (cancelled || connected || (d.state !== 'down' && d.state !== 'closed')) return;
+        showNative.current = false;
+        setDiagnosis(d);
+        setStatus('error', d.message);
+        pushLayout();
+        void api.rdpClose(tabId).catch(() => undefined);
+      })
+      .catch(() => undefined);
+
     const off = onEvent((e) => {
       if (e.event !== 'rdp.status' || e.sessionId !== tabId || cancelled) return;
-      if (e.state === 'connected') setStatus('connected');
+      if (e.state === 'connected') {
+        connected = true;
+        setStatus('connected');
+      }
       else if (e.state === 'connecting') setStatus('connecting');
       else {
         // Hide the control so the message underneath becomes visible.
@@ -155,7 +175,8 @@ function RdpNativeView({
         {status !== 'connected' && (
           <div className="overlay-msg">
             {status === 'connecting' && <div className="muted">Connecting to {server.host} …</div>}
-            {(status === 'error' || status === 'closed') && (
+            {diagnosis && status !== 'connecting' && <HostUnreachable diagnosis={diagnosis} onRetry={onReconnect} />}
+            {!diagnosis && (status === 'error' || status === 'closed') && (
               <>
                 <div className={status === 'error' ? 'error' : 'muted'}>{message || 'Disconnected.'}</div>
                 {isNative && (

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './bridge';
+import { api, type HostDiagnosis } from './bridge';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { canvasToPng, parseKeys, pointerEvent, registerScreen, sleep, wheelEvent, charKey, type KeyDef, type MouseButton } from './mcpScreens';
+import { HostUnreachable } from './HostCheck';
 import { installRemoteKeys, SPECIAL_KEYS, sendSpecialKey, typeText } from './rdpInput';
 import { SessionFrame } from './SessionFrame';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
@@ -48,6 +49,7 @@ export function RdpWebView({
   const boxRef = useRef<HTMLDivElement>(null);
   const [status, setStatusState] = useState<SessionStatus>('connecting');
   const [message, setMessage] = useState('');
+  const [diagnosis, setDiagnosis] = useState<HostDiagnosis | null>(null);
   const statusRef = useRef<SessionStatus>('connecting');
   const uiRef = useRef<any>(null);
   const elementRef = useRef<HTMLElement | null>(null);
@@ -109,7 +111,17 @@ export function RdpWebView({
       }, 1000);
     };
     setRetry(null);
+    setDiagnosis(null);
     setStatus('connecting');
+
+    api
+      .hostDiagnose(server.id)
+      .then((d) => {
+        if (cancelled || statusRef.current === 'connected' || (d.state !== 'down' && d.state !== 'closed')) return;
+        setDiagnosis(d);
+        if (statusRef.current === 'connecting') setStatus('error', d.message);
+      })
+      .catch(() => undefined);
 
     const box = boxRef.current!;
     const ro = new ResizeObserver(() => {
@@ -196,6 +208,7 @@ export function RdpWebView({
         ui.setVisibility(true);
         lostRef.current = true;
         attemptRef.current = 0;
+        setDiagnosis(null);
         setStatus('connected');
         if (size.scale !== 100) applySize(getUiSettings().rdpQuality);
         removeKeys = installRemoteKeys(element);
@@ -315,15 +328,21 @@ export function RdpWebView({
             {status === 'connecting' && <div className="muted">Connecting to {server.host} …</div>}
             {(status === 'error' || status === 'closed') && (
               <>
-                <div className={status === 'error' ? 'error' : 'muted'}>{message || 'Disconnected.'}</div>
+                {diagnosis ? (
+                  <HostUnreachable diagnosis={diagnosis} onRetry={onReconnect} />
+                ) : (
+                  <div className={status === 'error' ? 'error' : 'muted'}>{message || 'Disconnected.'}</div>
+                )}
                 {retry && (
                   <div className="muted">
                     Reconnecting in {retry.seconds} s (attempt {retry.attempt} of {RETRY_SECONDS.length})
                   </div>
                 )}
-                <button className="primary" onClick={onReconnect}>
-                  {retry ? 'Reconnect now' : 'Reconnect'}
-                </button>
+                {!diagnosis && (
+                  <button className="primary" onClick={onReconnect}>
+                    {retry ? 'Reconnect now' : 'Reconnect'}
+                  </button>
+                )}
               </>
             )}
           </div>

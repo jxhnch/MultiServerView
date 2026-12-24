@@ -62,6 +62,7 @@ A two-pane file browser in the style of WinSCP. The left pane works on your PC t
 
 ## Working with sessions
 
+- **Host does not answer:** an RDP tab says after a few seconds what is wrong (machine off, port closed, Tailscale not running) and can start Tailscale and connect again with one click.
 - **Jump hosts:** chain one or more SSH hosts for SSH, SFTP, tunnels, VNC, RDP and web hosts.
 - **Port forwarding:** local (`-L`), remote (`-R`) and SOCKS5 (`-D`), start and stop with one click.
 - **Session recording:** the *Rec* button of a terminal writes what it shows into a text file (no colours or control codes), or *Settings → Session recording* records every session automatically. Files go to `Documents/MultiServerView/Recordings` or a folder you choose. Typed passwords are not in them, but everything the server prints is.

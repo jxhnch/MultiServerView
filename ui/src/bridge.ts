@@ -587,6 +587,17 @@ async function callMock(method: string, params: any): Promise<unknown> {
     case 'web.command':
     case 'web.close':
       return null;
+    case 'host.diagnose':
+      if (mock.servers.find((s) => s.id === params.serverId)?.name === 'homelab-win11')
+        return {
+          state: 'down',
+          message: '192.168.1.40 does not answer on port 3389.',
+          hint: 'Tailscale is not started on this computer. If you reach this host through Tailscale, start it.',
+          canStartTailscale: true,
+        };
+      return { state: 'unknown', message: '', hint: '', canStartTailscale: false };
+    case 'tailscale.start':
+      return onlyNative('Tailscale');
     case 'rdp.open':
       return onlyNative('RDP');
     case 'rdp.layout':
@@ -1055,6 +1066,9 @@ const MOCK_VMWARE: Omit<VmwareVmInfo, 'imported'>[] = [
   { vmx: 'C:\\VMs\\ubuntu\\ubuntu.vmx', name: 'ubuntu', guestOs: 'ubuntu-64', os: 'ubuntu', protocol: 'ssh', connection: 'nat', running: false, ip: null },
 ];
 
+/** Why a host does not answer (see HostDiagnosis.cs). */
+export type HostDiagnosis = { state: 'up' | 'closed' | 'down' | 'unknown'; message: string; hint: string; canStartTailscale: boolean };
+
 export const api = {
   vaultStatus: () => call<{ exists: boolean; unlocked: boolean }>('vault.status'),
   vaultCreate: (password: string) => call<void>('vault.create', { password }),
@@ -1107,6 +1121,8 @@ export const api = {
   webOpenExternal: (sessionId: string) => call<void>('web.openExternal', { sessionId }),
   webClose: (sessionId: string) => call<void>('web.close', { sessionId }),
 
+  hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),
+  tailscaleStart: () => call<{ state: string }>('tailscale.start'),
   rdpOpen: (sessionId: string, serverId: string, r: Rect) => call<void>('rdp.open', { sessionId, serverId, ...r }),
   rdpLayout: (sessionId: string, r: Rect, visible: boolean) => call<void>('rdp.layout', { sessionId, ...r, visible }),
   rdpClose: (sessionId: string) => call<void>('rdp.close', { sessionId }),
