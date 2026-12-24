@@ -17,6 +17,8 @@ export interface UiSettings {
   rdpMacKeys: boolean;
   /** RDP in the app: how many pixels are sent. Fast = fewer (blurrier), sharp = Retina. */
   rdpQuality: 'fast' | 'balanced' | 'sharp';
+  /** RDP in the app: Windows id of the keyboard layout, 0 = the one of this computer. */
+  rdpKeyboard: number;
   /** RDP in the app: connect again after the connection was lost or the Mac woke up. */
   rdpAutoReconnect: boolean;
   /** RDP in the app: drop files from the Finder or file manager onto the remote screen. */
@@ -28,7 +30,7 @@ export interface UiSettings {
 }
 
 const KEY = 'msv-ui';
-const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, macShortcuts: true };
+const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, macShortcuts: true };
 let current: UiSettings = load();
 const listeners = new Set<(s: UiSettings) => void>();
 

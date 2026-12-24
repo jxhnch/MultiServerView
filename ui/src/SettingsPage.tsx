@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, getPlatform, isNative } from './bridge';
+import { KEYBOARD_LAYOUTS } from './rdpInput';
 import { isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
 import { IconClose, IconLock, IconRefresh } from './Icons';
@@ -341,6 +342,16 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         <Card title="Remote Desktop in the app" subtitle="Applies to RDP sessions inside this app (Mac and Linux). The options above belong to the Windows app.">
           <Row title="Picture quality" hint="Fast sends fewer pixels (lighter on slow connections). Sharp uses the full Retina resolution. You can also change it during a session (Remote menu).">
             <Seg value={ui.rdpQuality} onChange={(v) => setUiSettings({ rdpQuality: v })} options={[{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'sharp', label: 'Sharp' }]} />
+          </Row>
+          <Row title="Keyboard layout" hint="The remote PC reads your keys with this layout. Automatic uses the one of this computer. Applies at the next connect.">
+            <select value={ui.rdpKeyboard} onChange={(e) => setUiSettings({ rdpKeyboard: Number(e.target.value) })}>
+              <option value={0}>Automatic</option>
+              {KEYBOARD_LAYOUTS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
           </Row>
           <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the Mac wakes up, the session connects again by itself (up to 8 attempts).">
             <Switch checked={ui.rdpAutoReconnect} onChange={(v) => setUiSettings({ rdpAutoReconnect: v })} label="Reconnect automatically" />

@@ -17,6 +17,8 @@
 
 - **Cmd works like Ctrl** in the remote Windows screen (Cmd+C, V, A, Z, ...).
 - **Remote menu** with Ctrl+Alt+Del, Task Manager, Start menu, Win+R/E/D/L, Alt+Tab, Alt+F4 and *Type the clipboard as key presses* (for login screens), plus **full screen**.
+- **Signs in by itself** with the saved user and password, also on xrdp (Linux).
+- **Keyboard layout** of this computer is passed on (or chosen in the settings), so that special characters arrive correctly.
 - **Picture quality** Fast / Balanced / Sharp (Retina), also switchable during a session.
 - **Reconnects automatically** after a lost connection, a network change or when the Mac wakes up.
 - **Drop files** from the Finder onto the screen; they are copied to the remote PC (needs *Share clipboard*).

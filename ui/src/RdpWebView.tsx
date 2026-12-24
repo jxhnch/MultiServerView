@@ -3,7 +3,7 @@ import { api, type HostDiagnosis } from './bridge';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { canvasToPng, parseKeys, pointerEvent, registerScreen, sleep, wheelEvent, charKey, type KeyDef, type MouseButton } from './mcpScreens';
 import { HostUnreachable } from './HostCheck';
-import { installRemoteKeys, SPECIAL_KEYS, sendSpecialKey, typeText } from './rdpInput';
+import { installRemoteKeys, keyboardLayoutId, SPECIAL_KEYS, sendSpecialKey, typeText } from './rdpInput';
 import { SessionFrame } from './SessionFrame';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
 import type { Server, SessionStatus } from './types';
@@ -157,7 +157,7 @@ export function RdpWebView({
 
     void (async () => {
       try {
-        const [{ Backend, init, displayControl, credentialsCallback, RdpFileTransferProvider }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
+        const [{ Backend, init, displayControl, credentialsCallback, enableCredssp, keyboardLayout, RdpFileTransferProvider }] = await Promise.all([import('@devolutions/iron-remote-desktop-rdp'), import('@devolutions/iron-remote-desktop')]);
         await init('warn');
         if (cancelled) return;
 
@@ -186,6 +186,9 @@ export function RdpWebView({
           .withDesktopSize({ width: size.width, height: size.height })
           .withExtension(displayControl(true))
           .withExtension(credentialsCallback(() => ({ username: info.username, password: info.password, domain: info.domain || undefined })))
+          // Offering CredSSP keeps IronRDP from asking for an automatic logon, so xrdp would show its login window
+          .withExtension(enableCredssp(info.credssp))
+          .withExtension(keyboardLayout(keyboardLayoutId(info.keyboardLayout)))
           .build();
         const clipboard = hostSettings ? hostSettings.rdpClipboard : false;
         if (clipboard && getUiSettings().rdpFileDrop) {

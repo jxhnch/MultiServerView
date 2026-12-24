@@ -65,6 +65,30 @@ export function installRemoteKeys(element: HTMLElement): () => void {
   };
 }
 
+export const KEYBOARD_LAYOUTS: { id: number; label: string; languages: string[] }[] = [
+  { id: 0x807, label: 'Swiss German', languages: ['de-CH'] },
+  { id: 0x100c, label: 'Swiss French', languages: ['fr-CH'] },
+  { id: 0x407, label: 'German', languages: ['de', 'de-DE', 'de-AT'] },
+  { id: 0x409, label: 'English (US)', languages: ['en', 'en-US'] },
+  { id: 0x809, label: 'English (UK)', languages: ['en-GB'] },
+  { id: 0x40c, label: 'French', languages: ['fr', 'fr-FR'] },
+  { id: 0x80c, label: 'Belgian', languages: ['fr-BE', 'nl-BE'] },
+  { id: 0x410, label: 'Italian', languages: ['it', 'it-IT'] },
+  { id: 0x40a, label: 'Spanish', languages: ['es', 'es-ES'] },
+  { id: 0x816, label: 'Portuguese', languages: ['pt', 'pt-PT'] },
+  { id: 0x416, label: 'Portuguese (Brazil)', languages: ['pt-BR'] },
+  { id: 0x413, label: 'Dutch', languages: ['nl', 'nl-NL'] },
+  { id: 0x41d, label: 'Swedish', languages: ['sv', 'sv-SE'] },
+  { id: 0x414, label: 'Norwegian', languages: ['nb', 'no', 'nb-NO'] },
+  { id: 0x406, label: 'Danish', languages: ['da', 'da-DK'] },
+  { id: 0x40b, label: 'Finnish', languages: ['fi', 'fi-FI'] },
+  { id: 0x415, label: 'Polish', languages: ['pl', 'pl-PL'] },
+  { id: 0x405, label: 'Czech', languages: ['cs', 'cs-CZ'] },
+];
+
+/** The layout to announce to the server: the chosen one, else the one of this computer, else a guess from the language (0 = server default). */
+export const keyboardLayoutId = (detected: number) => getUiSettings().rdpKeyboard || detected || KEYBOARD_LAYOUTS.find((l) => l.languages.includes(navigator.language))?.id || 0;
+
 export interface SpecialKey {
   id: string;
   label: string;

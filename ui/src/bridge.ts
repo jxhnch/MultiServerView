@@ -1271,6 +1271,6 @@ export const api = {
   sourcePickFolder: () => call<{ path: string | null }>('source.pickFolder'),
   appInfo: () => call<PlatformInfo>('app.info'),
   rdpWeb: (sessionId: string, serverId: string) =>
-    call<{ url: string; host: string; username: string; domain: string; password: string }>('rdp.web', { sessionId, serverId }),
+    call<{ url: string; host: string; username: string; domain: string; password: string; credssp: boolean; keyboardLayout: number }>('rdp.web', { sessionId, serverId }),
   windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close' | 'fullscreen') => call<{ maximized: boolean }>('window.command', { command }),
 };

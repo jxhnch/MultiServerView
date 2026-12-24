@@ -202,12 +202,17 @@ public sealed class RdpWebProxy : IDisposable
     /// <summary>
     /// Opens the connection up to the TLS handshake and closes it again. The RDP client in the page only learns "bad gateway" when
     /// something is wrong; this way the caller gets the real reason and an unknown certificate can be confirmed before connecting.
+    /// Returns true when the server chose CredSSP (Windows with NLA) and false when it chose plain TLS (xrdp).
     /// </summary>
-    public async Task CheckServerAsync(string host, int port, string? pinHost = null, int? pinPort = null)
+    public async Task<bool> CheckServerAsync(string host, int port, string? pinHost = null, int? pinPort = null)
     {
         byte[] request = { 3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0 }; // X.224 connection request: TLS or CredSSP
         using var server = await ConnectAsync(request, host, port, pinHost ?? host, pinPort ?? port, _cts.Token);
+        return SelectsCredSsp(server.X224Response);
     }
+
+    private static bool SelectsCredSsp(byte[] x224Response) =>
+        x224Response.Length < 19 || x224Response[11] != 2 || (BitConverter.ToUInt32(x224Response, 15) & ~1u) != 0;
 
     private async Task<Target> ConnectAsync(byte[] x224Request, string host, int port, string pinHost, int pinPort, CancellationToken ct)
     {
