@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, getPlatform, isNative } from './bridge';
 import { KEYBOARD_LAYOUTS } from './rdpInput';
-import { isMac } from './platform';
+import { FILE_MANAGER, isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
 import { IconClose, IconLock, IconRefresh } from './Icons';
 import { offerUpdate } from './updates';
@@ -314,61 +314,63 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         )}
       </Card>
 
-      <Card title="Remote Desktop (RDP)" subtitle={isNative ? undefined : 'Only effective in the Windows app.'}>
-        {!host ? (
+      <Card title="Remote Desktop (RDP)">
+        {!host || platform === '' ? (
           <div className="muted pad-sm">Loading…</div>
         ) : (
           <>
-            <Row title="Color depth" hint="Lower saves bandwidth on slow connections.">
-              <Seg value={host.rdpColorDepth} onChange={(v) => updateHost({ rdpColorDepth: v })} options={[{ value: 16, label: '16 Bit' }, { value: 24, label: '24 Bit' }, { value: 32, label: '32 Bit' }]} />
-            </Row>
-            <Row title="Share clipboard" hint="Copy and paste between this PC and the remote PC.">
+            <Row title="Share clipboard" hint="Copy and paste between this computer and the remote PC.">
               <Switch checked={host.rdpClipboard} onChange={(v) => updateHost({ rdpClipboard: v })} label="Share clipboard" />
             </Row>
-            <Row title="Redirect local drives" hint="Your drives appear on the remote PC (copy files with Explorer). Only enable for trusted servers.">
-              <Switch checked={host.rdpDrives} onChange={(v) => updateHost({ rdpDrives: v })} label="Redirect local drives" />
-            </Row>
-            <Row title="Adjust resolution automatically" hint="The remote desktop follows the window size (instead of just scaling).">
-              <Switch checked={host.rdpDynamicResize} onChange={(v) => updateHost({ rdpDynamicResize: v })} label="Adjust resolution automatically" />
-            </Row>
-            <Row title="Warn on certificate problems" hint="On by default: protects against someone posing as the server. Self-signed certificates then show a warning.">
-              <Switch checked={host.rdpWarnOnCertificate} onChange={(v) => updateHost({ rdpWarnOnCertificate: v })} label="Warn on certificate problems" />
-            </Row>
+            {platform === 'windows' ? (
+              <>
+                <Row title="Color depth" hint="Lower saves bandwidth on slow connections.">
+                  <Seg value={host.rdpColorDepth} onChange={(v) => updateHost({ rdpColorDepth: v })} options={[{ value: 16, label: '16 Bit' }, { value: 24, label: '24 Bit' }, { value: 32, label: '32 Bit' }]} />
+                </Row>
+                <Row title="Redirect local drives" hint="Your drives appear on the remote PC (copy files with Explorer). Only enable for trusted servers.">
+                  <Switch checked={host.rdpDrives} onChange={(v) => updateHost({ rdpDrives: v })} label="Redirect local drives" />
+                </Row>
+                <Row title="Adjust resolution automatically" hint="The remote desktop follows the window size (instead of just scaling).">
+                  <Switch checked={host.rdpDynamicResize} onChange={(v) => updateHost({ rdpDynamicResize: v })} label="Adjust resolution automatically" />
+                </Row>
+                <Row title="Warn on certificate problems" hint="On by default: protects against someone posing as the server. Self-signed certificates then show a warning.">
+                  <Switch checked={host.rdpWarnOnCertificate} onChange={(v) => updateHost({ rdpWarnOnCertificate: v })} label="Warn on certificate problems" />
+                </Row>
+              </>
+            ) : (
+              <>
+                <Row title="Picture quality" hint="Fast sends fewer pixels (lighter on slow connections). Sharp uses the full Retina resolution. You can also change it during a session (Remote menu).">
+                  <Seg value={ui.rdpQuality} onChange={(v) => setUiSettings({ rdpQuality: v })} options={[{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'sharp', label: 'Sharp' }]} />
+                </Row>
+                <Row title="Keyboard layout" hint="The remote PC reads your keys with this layout. Automatic uses the one of this computer. Applies at the next connect.">
+                  <select value={ui.rdpKeyboard} onChange={(e) => setUiSettings({ rdpKeyboard: Number(e.target.value) })}>
+                    <option value={0}>Automatic</option>
+                    {KEYBOARD_LAYOUTS.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the Mac wakes up, the session connects again by itself (up to 8 attempts).">
+                  <Switch checked={ui.rdpAutoReconnect} onChange={(v) => setUiSettings({ rdpAutoReconnect: v })} label="Reconnect automatically" />
+                </Row>
+                {isMac && (
+                  <Row title="Cmd works like Ctrl" hint="Inside the remote Windows screen, Cmd+C, Cmd+V, Cmd+A, Cmd+Z and so on act as Ctrl combinations. Turn off to send Cmd as the Windows key.">
+                    <Switch checked={ui.rdpMacKeys} onChange={(v) => setUiSettings({ rdpMacKeys: v })} label="Cmd works like Ctrl" />
+                  </Row>
+                )}
+                <Row title="Drop files onto the screen" hint="Drag files from the Finder or file manager onto the remote screen. Needs “Share clipboard”, applies at the next connect.">
+                  <Switch checked={ui.rdpFileDrop} onChange={(v) => setUiSettings({ rdpFileDrop: v })} label="Drop files onto the screen" />
+                </Row>
+                <Row title="Paste right after dropping" hint="Presses Ctrl+V on the remote PC after a drop, so the files land in the folder you dropped them on. Off: you paste yourself.">
+                  <Switch checked={ui.rdpAutoPaste} onChange={(v) => setUiSettings({ rdpAutoPaste: v })} label="Paste right after dropping" />
+                </Row>
+              </>
+            )}
           </>
         )}
       </Card>
-
-      {platform !== '' && platform !== 'windows' && (
-        <Card title="Remote Desktop in the app" subtitle="Applies to RDP sessions inside this app (Mac and Linux). The options above belong to the Windows app.">
-          <Row title="Picture quality" hint="Fast sends fewer pixels (lighter on slow connections). Sharp uses the full Retina resolution. You can also change it during a session (Remote menu).">
-            <Seg value={ui.rdpQuality} onChange={(v) => setUiSettings({ rdpQuality: v })} options={[{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'sharp', label: 'Sharp' }]} />
-          </Row>
-          <Row title="Keyboard layout" hint="The remote PC reads your keys with this layout. Automatic uses the one of this computer. Applies at the next connect.">
-            <select value={ui.rdpKeyboard} onChange={(e) => setUiSettings({ rdpKeyboard: Number(e.target.value) })}>
-              <option value={0}>Automatic</option>
-              {KEYBOARD_LAYOUTS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the Mac wakes up, the session connects again by itself (up to 8 attempts).">
-            <Switch checked={ui.rdpAutoReconnect} onChange={(v) => setUiSettings({ rdpAutoReconnect: v })} label="Reconnect automatically" />
-          </Row>
-          {isMac && (
-            <Row title="Cmd works like Ctrl" hint="Inside the remote Windows screen, Cmd+C, Cmd+V, Cmd+A, Cmd+Z and so on act as Ctrl combinations. Turn off to send Cmd as the Windows key.">
-              <Switch checked={ui.rdpMacKeys} onChange={(v) => setUiSettings({ rdpMacKeys: v })} label="Cmd works like Ctrl" />
-            </Row>
-          )}
-          <Row title="Drop files onto the screen" hint="Drag files from the Finder or file manager onto the remote screen. Needs “Share clipboard” (see above, applies at the next connect).">
-            <Switch checked={ui.rdpFileDrop} onChange={(v) => setUiSettings({ rdpFileDrop: v })} label="Drop files onto the screen" />
-          </Row>
-          <Row title="Paste right after dropping" hint="Presses Ctrl+V on the remote PC after a drop, so the files land in the folder you dropped them on. Off: you paste yourself.">
-            <Switch checked={ui.rdpAutoPaste} onChange={(v) => setUiSettings({ rdpAutoPaste: v })} label="Paste right after dropping" />
-          </Row>
-        </Card>
-      )}
 
       <Card title="VNC">
         <Row title="Fit to window" hint="Scales the server screen to the window size.">
@@ -411,7 +413,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
             </code>
             {isNative && (
               <button className="ghost" onClick={() => void api.vaultReveal()}>
-                Show in Explorer
+                {`Show in ${FILE_MANAGER}`}
               </button>
             )}
           </div>

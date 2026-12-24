@@ -605,8 +605,20 @@ public sealed class Bridge : IDisposable
                 }
             }
             case "rdp.layout":
-                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"));
+                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"), p.TryGetProperty("cutout", out var cutout) && cutout.ValueKind == JsonValueKind.Object ? Bounds(cutout) : default);
                 return null;
+            case "rdp.fullscreen":
+                _rdp.FullScreen(Str(p, "sessionId"));
+                return null;
+            case "rdp.keys":
+                _rdp.SendKeys(Str(p, "sessionId"), Str(p, "combo"));
+                return null;
+            case "rdp.type":
+            {
+                var text = Str(p, "text");
+                if (text.Length > RdpKeys.MaxTextLength) throw new InvalidOperationException($"The clipboard has more than {RdpKeys.MaxTextLength} characters. That is too much to type.");
+                return new { skipped = await _rdp.TypeTextAsync(Str(p, "sessionId"), text) };
+            }
             case "rdp.close":
                 _rdp.Close(Str(p, "sessionId"));
                 CloseTunnel(Str(p, "sessionId"));

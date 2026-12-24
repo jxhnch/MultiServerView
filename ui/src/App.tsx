@@ -35,6 +35,7 @@ import { pointerDrag, useFlip } from './dragArrange';
 import { HostsPage, sectionKey } from './HostsPage';
 import { effectiveTheme, getUiSettings, onTheme, setUiSettings } from './uiSettings';
 import { isMac } from './platform';
+import { shortcut } from './shortcut';
 import { remoteKeysCaptured } from './rdpInput';
 import { readTextAuto } from './files';
 import { IconClock, IconClose, IconCloud, IconCode, IconDuplicate, IconFolder, IconForward, IconGrid, IconKey, IconLock, IconMoon, IconPlus, IconRefresh, IconServer, IconSettings, IconShield, IconSparkle, IconSun, IconUpload } from './Icons';
@@ -1107,7 +1108,7 @@ export function App() {
         {tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(tabMenu.id)} onClose={() => setTabMenu(null)} />}
         <button
           className="tab-add"
-          title="New connection (Ctrl+K)"
+          title={`New connection (${shortcut('Ctrl+K', '⌘K')})`}
           onClick={() => setPaletteOpen(true)}
         >
           <IconPlus size={17} />

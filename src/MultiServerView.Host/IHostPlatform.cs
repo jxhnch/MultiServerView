@@ -10,9 +10,20 @@ namespace MultiServerView.Host;
 public interface IRdpController
 {
     void Open(string sessionId, ServerEntry server, Rectangle bounds);
-    void Layout(string sessionId, Rectangle bounds, bool visible);
+
+    /// <param name="cutout">Part of the area that stays free for the UI (an open menu), empty = none.</param>
+    void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default);
     void Close(string sessionId);
     void CloseAll();
+
+    /// <summary>Switches full screen on or off.</summary>
+    void FullScreen(string sessionId) => throw new NotSupportedException();
+
+    /// <summary>Presses a key combination of the "Remote" menu on the remote PC (see RdpKeys).</summary>
+    void SendKeys(string sessionId, string combo) => throw new NotSupportedException();
+
+    /// <summary>Types a text as key presses. Returns how many characters the keyboard layout does not have.</summary>
+    Task<int> TypeTextAsync(string sessionId, string text) => throw new NotSupportedException();
 
     /// <summary>true = hide all RDP windows (a UI overlay is on top), false = show them again.</summary>
     void SetSuspended(bool suspended);

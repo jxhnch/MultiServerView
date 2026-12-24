@@ -140,7 +140,7 @@ public sealed class McpGuardTests : IAsyncLifetime
     private sealed class NoRdp : IRdpController
     {
         public void Open(string sessionId, ServerEntry server, System.Drawing.Rectangle bounds) { }
-        public void Layout(string sessionId, System.Drawing.Rectangle bounds, bool visible) { }
+        public void Layout(string sessionId, System.Drawing.Rectangle bounds, bool visible, System.Drawing.Rectangle cutout = default) { }
         public void Close(string sessionId) { }
         public void CloseAll() { }
         public void SetSuspended(bool suspended) { }

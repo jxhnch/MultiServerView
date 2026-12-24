@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type HostDiagnosis } from './bridge';
-import { ContextMenu, type MenuItem } from './ContextMenu';
 import { canvasToPng, parseKeys, pointerEvent, registerScreen, sleep, wheelEvent, charKey, type KeyDef, type MouseButton } from './mcpScreens';
 import { HostUnreachable } from './HostCheck';
-import { installRemoteKeys, keyboardLayoutId, SPECIAL_KEYS, sendSpecialKey, typeText } from './rdpInput';
+import { installRemoteKeys, keyboardLayoutId, sendSpecialKey, typeText } from './rdpInput';
+import { useRdpToolbar } from './RdpToolbar';
 import { SessionFrame } from './SessionFrame';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
 import type { Server, SessionStatus } from './types';
@@ -59,7 +59,6 @@ export function RdpWebView({
   const lostRef = useRef(false);
   const attemptRef = useRef(0);
   const [retry, setRetry] = useState<{ attempt: number; seconds: number } | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [note, setNote] = useState('');
@@ -272,53 +271,31 @@ export function RdpWebView({
     setUiSettings({ rdpQuality: q });
     applySize(q);
   };
-  const items = (): MenuItem[] => [
-    ...SPECIAL_KEYS.map((k, i) => ({
-      label: k.hint ? `${k.label}   (${k.hint})` : k.label,
-      disabled: !connected,
-      separator: i === 2,
-      onClick: () => void sendSpecialKey(uiRef.current, elementRef.current, k.id),
-    })),
-    {
-      label: 'Type the clipboard as key presses',
-      disabled: !connected,
-      separator: true,
-      onClick: () =>
-        void navigator.clipboard
-          ?.readText()
-          .then((t) => (t ? typeText(uiRef.current, elementRef.current, t) : undefined))
-          .catch(() => setNote('The clipboard could not be read.')),
-    },
-    ...(['fast', 'balanced', 'sharp'] as const).map((q, i) => ({
+  const toolbar = useRdpToolbar({
+    connected,
+    fullscreen,
+    onFullscreen: () => setFullscreen((f) => !f),
+    onKey: (id) => void sendSpecialKey(uiRef.current, elementRef.current, id),
+    onType: () =>
+      void navigator.clipboard
+        ?.readText()
+        .then((t) => (t ? typeText(uiRef.current, elementRef.current, t) : undefined))
+        .catch(() => setNote('The clipboard could not be read.')),
+    onExternal: () => void api.rdpExternal(server.id).catch((e: Error) => setNote(e.message)),
+    extra: (['fast', 'balanced', 'sharp'] as const).map((q, i) => ({
       label: `${settings.rdpQuality === q ? '✓ ' : '    '}${q === 'fast' ? 'Fast (fewer pixels)' : q === 'balanced' ? 'Balanced' : 'Sharp (Retina)'}`,
       disabled: !connected,
       separator: i === 0,
       onClick: () => setQuality(q),
     })),
-    { label: fullscreen ? 'Leave full screen' : 'Full screen', separator: true, onClick: () => setFullscreen((f) => !f) },
-  ];
-  const openMenu = (e: React.MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenu({ x: r.left, y: r.bottom + 4 });
-  };
-
-  const actions = (
-    <>
-      <button title="Special keys, quality and more" onClick={openMenu}>
-        Remote ▾
-      </button>
-      <button title="Full screen" onClick={() => setFullscreen((f) => !f)} disabled={!connected}>
-        ⤢
-      </button>
-    </>
-  );
+  });
 
   return (
-    <SessionFrame variant="bar" server={server} status={status} extraActions={actions} onReconnect={onReconnect} onDuplicate={onDuplicate} onEdit={onEdit}>
+    <SessionFrame variant="bar" server={server} status={status} extraActions={toolbar.buttons} onReconnect={onReconnect} onDuplicate={onDuplicate} onEdit={onEdit}>
       <div className={'rdp-box rdp-web' + (fullscreen ? ' fs' : '')} ref={boxRef}>
         {fullscreen && (
           <div className="rdp-fs-bar">
-            <button onClick={openMenu}>Remote ▾</button>
+            <button onClick={toolbar.openMenu}>Remote ▾</button>
             <button onClick={() => setFullscreen(false)}>Leave full screen</button>
           </div>
         )}
@@ -349,7 +326,7 @@ export function RdpWebView({
           </div>
         )}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={items()} onClose={() => setMenu(null)} />}
+      {toolbar.menu}
     </SessionFrame>
   );
 }

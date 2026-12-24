@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using MultiServerView.Core;
+using MultiServerView.Core.Net;
 using MultiServerView.Host;
 
 namespace MultiServerView.App.Rdp;
@@ -45,6 +46,8 @@ internal sealed class RdpManager : IRdpController, IDisposable
         public bool WantVisible { get; set; }
         public int LastState { get; set; } = -1;
         public bool SawActive { get; set; }
+        public bool FullScreen { get; set; }
+        public Size BoxSize { get; set; }
         public DateTime Started { get; } = DateTime.UtcNow;
         public Size LastRequestedSize { get; set; }
         public System.Windows.Forms.Timer? ResizeTimer { get; set; }
@@ -64,8 +67,53 @@ internal sealed class RdpManager : IRdpController, IDisposable
     public void Open(string sessionId, ServerEntry server, Rectangle bounds) =>
         OnUi(() => OpenCore(sessionId, server, bounds));
 
-    public void Layout(string sessionId, Rectangle bounds, bool visible) =>
-        OnUi(() => LayoutCore(sessionId, bounds, visible));
+    public void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default) =>
+        OnUi(() => LayoutCore(sessionId, bounds, visible, cutout));
+
+    public void FullScreen(string sessionId) =>
+        OnUi(() =>
+        {
+            var s = Connected(sessionId);
+            s.Ocx.FullScreen = !s.FullScreen;
+            s.Host.Focus();
+            CheckFullScreen(s);
+        });
+
+    public void SendKeys(string sessionId, string combo)
+    {
+        var events = RdpKeys.Combo(combo);
+        OnUi(() => Send(Connected(sessionId), events));
+    }
+
+    public async Task<int> TypeTextAsync(string sessionId, string text)
+    {
+        var skipped = 0;
+        foreach (var c in text)
+        {
+            if (c == '\r') continue;
+            OnUi(() =>
+            {
+                var keys = KeyboardText.Keys(c);
+                if (keys == null) skipped++;
+                else Send(Connected(sessionId), keys);
+            });
+            await Task.Delay(8);
+        }
+        return skipped;
+    }
+
+    private RdpSession Connected(string id)
+    {
+        if (_sessions.TryGetValue(id, out var s) && s.LastState == 1) return s;
+        throw new InvalidOperationException("The RDP session is not connected.");
+    }
+
+    private static void Send(RdpSession s, IReadOnlyList<RdpKeyEvent> events)
+    {
+        // The control only passes on keys while it has the keyboard focus
+        if (!s.Host.ContainsFocus) s.Host.Focus();
+        ((IMsRdpClientNonScriptable)s.Ocx).SendKeys(events.Count, events.Select(e => e.Up).ToArray(), events.Select(e => e.KeyData).ToArray());
+    }
 
     public void Close(string sessionId) =>
         OnUi(() => CloseCore(sessionId));
@@ -157,6 +205,9 @@ internal sealed class RdpManager : IRdpController, IDisposable
         Try(() => ocx.AdvancedSettings9.AuthenticationLevel = settings.RdpWarnOnCertificate ? 2u : 0u);
         Try(() => ocx.AdvancedSettings9.PerformanceFlags = 0x0); // full quality (background, animations, ...)
         Try(() => ocx.AdvancedSettings9.BitmapPeristence = 1);
+        Try(() => ocx.AdvancedSettings9.DisplayConnectionBar = true);
+        Try(() => ocx.AdvancedSettings9.PinConnectionBar = false);
+        Try(() => ocx.AdvancedSettings9.ConnectionBarShowMinimizeButton = false);
 
         // Password: can only be set via the non-scriptable interface (never as a plain-text property).
         if (!string.IsNullOrEmpty(server.Password))
@@ -169,14 +220,17 @@ internal sealed class RdpManager : IRdpController, IDisposable
         }
     }
 
-    private void LayoutCore(string id, Rectangle bounds, bool visible)
+    private void LayoutCore(string id, Rectangle bounds, bool visible, Rectangle cutout)
     {
         if (!_sessions.TryGetValue(id, out var s)) return;
 
         s.WantVisible = visible;
         if (visible)
         {
+            s.BoxSize = bounds.Size;
+            if (s.FullScreen) return;
             s.Host.Bounds = bounds;
+            SetCutout(s.Host, bounds, cutout);
             s.Host.Visible = !_suspended;
             s.Host.BringToFront();
             if (_settings().RdpDynamicResize) QueueResolutionUpdate(s, bounds.Size);
@@ -185,6 +239,37 @@ internal sealed class RdpManager : IRdpController, IDisposable
         {
             s.Host.Visible = false;
         }
+    }
+
+    /// <summary>Leaves a hole in the control where the UI shows a menu; the rest of the remote screen stays visible.</summary>
+    private static void SetCutout(Control host, Rectangle bounds, Rectangle cutout)
+    {
+        var old = host.Region;
+        cutout.Intersect(bounds);
+        if (cutout.IsEmpty)
+        {
+            if (old == null) return;
+            host.Region = null;
+        }
+        else
+        {
+            var region = new Region(new Rectangle(Point.Empty, bounds.Size));
+            cutout.Offset(-bounds.X, -bounds.Y);
+            region.Exclude(cutout);
+            host.Region = region;
+        }
+        old?.Dispose();
+    }
+
+    /// <summary>Full screen is also left with the bar of the control or Ctrl+Alt+Break, so its state is read from the control.</summary>
+    private void CheckFullScreen(RdpSession s)
+    {
+        var now = false;
+        Try(() => now = Convert.ToBoolean(s.Ocx.FullScreen));
+        if (now == s.FullScreen) return;
+        s.FullScreen = now;
+        if (_settings().RdpDynamicResize) QueueResolutionUpdate(s, now ? Screen.FromControl(_owner).Bounds.Size : s.BoxSize);
+        _emit(new { @event = "rdp.fullscreen", sessionId = s.Id, active = now });
     }
 
     /// <summary>Adjusts the resolution of the remote session to the window size (only once dragging has stopped).</summary>
@@ -238,6 +323,7 @@ internal sealed class RdpManager : IRdpController, IDisposable
     private void FinishClose(RdpSession s, bool disconnect)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (s.FullScreen) Try(() => s.Ocx.FullScreen = false);
         if (disconnect) Try(() => { if (Convert.ToInt32(s.Ocx.Connected) != 0) s.Ocx.Disconnect(); });
         var tDisconnect = sw.ElapsedMilliseconds;
         s.Host.Visible = false;
@@ -261,6 +347,8 @@ internal sealed class RdpManager : IRdpController, IDisposable
             try { state = Convert.ToInt32(s.Ocx.Connected); }
             catch { state = 0; }
 
+            if (state == 0 && s.FullScreen) Try(() => s.Ocx.FullScreen = false);
+            CheckFullScreen(s);
             if (state == s.LastState) continue;
             if (state != 0) s.SawActive = true;
 

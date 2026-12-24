@@ -13,10 +13,14 @@
 
 **SSH terminal.** A real terminal (xterm.js) with password or key login, host key verification (a new server's fingerprint has to be confirmed once), 10 color schemes, selectable fonts, and a password prompt after a failed login, just like PuTTY.
 
-**RDP.** The native Windows RDP control (the same one `mstsc` and mRemoteNG use) right inside a tab. In the Linux and macOS apps, RDP is drawn inside the app, with extras for working on a Mac (all adjustable under Settings, *Remote Desktop in the app*):
+**RDP.** The native Windows RDP control (the same one `mstsc` and mRemoteNG use) right inside a tab. In the Linux and macOS apps, RDP is drawn inside the app. The bar above the screen is the same everywhere:
+
+- **Remote menu** with Ctrl+Alt+Del, Task Manager, Start menu, Win+R/E/D/L, Alt+Tab, Alt+F4 and *Type the clipboard as key presses* (for login screens), and the RDP client of this computer.
+- **Full screen** (⤢). Move the mouse to the top edge to leave it. On Windows, all key combinations such as Win+R and Alt+Tab then go to the remote PC.
+
+Only in the Linux and macOS apps (adjustable under Settings, *Remote Desktop (RDP)*):
 
 - **Cmd works like Ctrl** in the remote Windows screen (Cmd+C, V, A, Z, ...).
-- **Remote menu** with Ctrl+Alt+Del, Task Manager, Start menu, Win+R/E/D/L, Alt+Tab, Alt+F4 and *Type the clipboard as key presses* (for login screens), plus **full screen**.
 - **Signs in by itself** with the saved user and password, also on xrdp (Linux).
 - **Keyboard layout** of this computer is passed on (or chosen in the settings), so that special characters arrive correctly.
 - **Picture quality** Fast / Balanced / Sharp (Retina), also switchable during a session.

@@ -9,6 +9,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { PromptDialog } from './Prompt';
 import { filterServers, parseTarget } from './search';
 import { vmInfo } from './vmInfo';
+import { isMac } from './platform';
 import type { Identity, KeyInfo, Server } from './types';
 
 const REACH_TEXT = { up: 'Answers on its port', closed: 'The machine answers, but the port is closed', down: 'No answer' } as const;
@@ -481,7 +482,7 @@ export function HostsPage({
             <IconTerminal size={15} /> Local terminal
           </button>
         )}
-        <button className={'tool' + (selecting ? ' on' : '')} title="Select several hosts (or Ctrl+click on them)" onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+        <button className={'tool' + (selecting ? ' on' : '')} title={`Select several hosts (or ${isMac ? '⌘' : 'Ctrl+'}click on them)`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
           Select
         </button>
       </div>
@@ -639,7 +640,7 @@ export function HostsPage({
             );
           })}
           </div>
-          <p className="muted small">Double-click or Enter connects · drag hosts or group headings to arrange · Ctrl+click selects several · pencil edits · right-click for more · Shift opens an additional session · pull a terminal tab into the window for a split view</p>
+          <p className="muted small">Double-click or Enter connects · drag hosts or group headings to arrange · {isMac ? '⌘' : 'Ctrl+'}click selects several · pencil edits · right-click for more · Shift opens an additional session · pull a terminal tab into the window for a split view</p>
         </>
       )}
 

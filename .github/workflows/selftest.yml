@@ -74,6 +74,20 @@ jobs:
             "MSV_SMOKE_SSH=127.0.0.1:22:msvtest:$pw" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           } catch { "OpenSSH server not available: $_" }
 
+      # The runner signs in to itself over RDP, so the Remote menu, typing and full screen are really tested.
+      - name: Set up RDP for the self-test
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $pw = 'Smoke-Test-Pw-123!'
+          New-LocalUser -Name msvrdp -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group 'Remote Desktop Users' -Member msvrdp
+          Add-LocalGroupMember -Group 'Users' -Member msvrdp
+          Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Start-Service TermService
+          "TermService: " + (Get-Service TermService).Status
+          "MSV_SMOKE_RDP=127.0.0.2:3389:msvrdp:$pw" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
       # Really starts the finished app (window, WebView2, vault, DPAPI, RDP control), drives the interface
       # by script and stores screenshots + report.
       - name: App self-test on Windows
@@ -83,7 +97,7 @@ jobs:
           $out = (Resolve-Path smoke).Path
           $p = Start-Process -FilePath .\publish\MultiServerView.exe -ArgumentList '--smoke', $out -PassThru
           $null = $p.Handle
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Add-Content "$out\report.txt" "FAIL Timeout (the app did not exit)"; Get-Content "$out\report.txt"; if (Test-Path "$out\exit.log") { "--- Exit ---"; Get-Content "$out\exit.log" }; exit 1 }
+          if (-not $p.WaitForExit(400000)) { $p.Kill(); Add-Content "$out\report.txt" "FAIL Timeout (the app did not exit)"; Get-Content "$out\report.txt"; if (Test-Path "$out\exit.log") { "--- Exit ---"; Get-Content "$out\exit.log" }; exit 1 }
           if (Test-Path "$out\report.txt") { Get-Content "$out\report.txt" } else { "No report produced" }
           if (Test-Path "$out\exit.log") { "--- Exit ---"; Get-Content "$out\exit.log" }
           exit $p.ExitCode

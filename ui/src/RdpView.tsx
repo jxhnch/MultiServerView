@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getPlatform, isNative, onEvent, type HostDiagnosis, type Rect } from './bridge';
 import { HostUnreachable } from './HostCheck';
+import type { MenuRect } from './ContextMenu';
+import { useRdpToolbar } from './RdpToolbar';
 import { RdpWebView } from './RdpWebView';
 import { SessionFrame } from './SessionFrame';
 import type { Server, SessionStatus } from './types';
@@ -55,6 +57,9 @@ function RdpNativeView({
   const [message, setMessage] = useState('');
   const [diagnosis, setDiagnosis] = useState<HostDiagnosis | null>(null);
   const showNative = useRef(false);
+  const menuRect = useRef<MenuRect | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [note, setNote] = useState('');
   const activeRef = useRef(active);
   activeRef.current = active;
 
@@ -79,7 +84,10 @@ function RdpNativeView({
   const pushLayout = useCallback(() => {
     const r = rect();
     const visible = activeRef.current && showNative.current;
-    if (r) void api.rdpLayout(tabId, r, visible).catch(() => undefined);
+    const m = menuRect.current;
+    const d = window.devicePixelRatio || 1;
+    const cutout = m && { x: Math.floor(m.left * d), y: Math.floor(m.top * d), w: Math.ceil(m.width * d) + 1, h: Math.ceil(m.height * d) + 1 };
+    if (r) void api.rdpLayout(tabId, r, visible, cutout).catch(() => undefined);
     else if (!visible) void api.rdpLayout(tabId, { x: 0, y: 0, w: 1, h: 1 }, false).catch(() => undefined);
   }, [rect, tabId]);
 
@@ -92,6 +100,7 @@ function RdpNativeView({
     let cancelled = false;
     let connected = false;
     setDiagnosis(null);
+    setFullscreen(false);
     setStatus('connecting');
     showNative.current = true;
 
@@ -119,7 +128,13 @@ function RdpNativeView({
       .catch(() => undefined);
 
     const off = onEvent((e) => {
-      if (e.event !== 'rdp.status' || e.sessionId !== tabId || cancelled) return;
+      if (cancelled) return;
+      if (e.event === 'rdp.fullscreen' && e.sessionId === tabId) {
+        setFullscreen(e.active);
+        if (!e.active) pushLayout();
+        return;
+      }
+      if (e.event !== 'rdp.status' || e.sessionId !== tabId) return;
       if (e.state === 'connected') {
         connected = true;
         setStatus('connected');
@@ -155,6 +170,33 @@ function RdpNativeView({
     };
   }, [pushLayout, active, status]);
 
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(''), 6000);
+    return () => window.clearTimeout(t);
+  }, [note]);
+
+  const fail = (e: Error) => setNote(e.message);
+  const typeClipboard = async () => {
+    const text = await navigator.clipboard.readText().catch(() => null);
+    if (text === null) return setNote('The clipboard could not be read.');
+    if (!text) return;
+    const { skipped } = await api.rdpType(tabId, text);
+    if (skipped > 0) setNote(`${skipped} character${skipped === 1 ? '' : 's'} left out: not on your keyboard.`);
+  };
+  const toolbar = useRdpToolbar({
+    connected: status === 'connected',
+    fullscreen,
+    onFullscreen: () => void api.rdpFullscreen(tabId).catch(fail),
+    onKey: (id) => void api.rdpKeys(tabId, id).catch(fail),
+    onType: () => void typeClipboard().catch(fail),
+    onExternal: () => void api.rdpExternal(server.id).catch(fail),
+    onMenuRect: (r) => {
+      menuRect.current = r;
+      pushLayout();
+    },
+  });
+
   return (
     <SessionFrame
       variant="bar"
@@ -164,11 +206,10 @@ function RdpNativeView({
       onDuplicate={onDuplicate}
       onEdit={onEdit}
       extraActions={
-        isNative && (
-          <button className="ghost" title="Opens the normal Windows RDP window (mstsc)" onClick={() => void api.rdpExternal(server.id)}>
-            Open in RDP client
-          </button>
-        )
+        <>
+          {note && <span className="rdp-bar-note">{note}</span>}
+          {toolbar.buttons}
+        </>
       }
     >
       <div className="rdp-box" ref={boxRef}>
@@ -189,6 +230,7 @@ function RdpNativeView({
           </div>
         )}
       </div>
+      {toolbar.menu}
     </SessionFrame>
   );
 }

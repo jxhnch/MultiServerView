@@ -68,4 +68,16 @@ The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to
 | `packaging/linux/` | Linux packages and `PKGBUILD` |
 | `docs/` | Documentation, Supabase SQL, screenshots |
 
+## How RDP works
+
+| | Windows | Linux and macOS |
+|---|---|---|
+| Remote screen | Native control `mstscax` over the page (`RdpManager.cs`, `RdpView.tsx`) | IronRDP in a canvas (`RdpWebView.tsx`), through the local proxy `RdpWebProxy.cs` |
+| Special keys | `RdpKeys.cs` and `KeyboardText.cs`, sent with `SendKeys` of the control | Key events in the page (`rdpInput.ts`) |
+| Full screen | Full screen of the control with its own bar | The window goes full screen, the page draws the bar |
+
+The buttons and the *Remote* menu are one component for both (`RdpToolbar.tsx`). Add new entries there, so that the systems stay the same. The native control lies above the page: while the menu is open, the page reports its position and `RdpManager` leaves a hole there.
+
+The workflow *Self-test (Windows, manual)* signs in to a real RDP session and checks the menu, typing and full screen.
+
 Releases are built by [`release.yml`](../.github/workflows/release.yml) when a version tag (`v*`) is pushed.

@@ -11,6 +11,7 @@ import { RemoteEditor } from './RemoteEditor';
 import { OverwriteDialog, PropertiesDialog, type OverwriteChoice } from './SftpDialogs';
 import { SftpPane } from './SftpPane';
 import { compareEntry, fmtSize, fmtSpeed, joinPath, loadBookmarks, matchesMask, saveBookmarks, type DiffState, type Side } from './sftpUtil';
+import { FILE_MANAGER, THIS_PC, TRASH } from './platform';
 import type { BrowseResult, FileEntry, Server, SessionStatus } from './types';
 import { useSftpPane } from './useSftpPane';
 
@@ -82,7 +83,7 @@ export function SftpView({
   /** What a side behaves like: files of this PC, or files on a server. */
   const kind = (side: Side): Side => (isPc(side) ? 'local' : 'remote');
   const sid = (side: Side) => (side === 'local' ? leftSid : tabId);
-  const sideName = (side: Side) => (side === 'remote' ? server.name : (leftHost?.name ?? 'This PC'));
+  const sideName = (side: Side) => (side === 'remote' ? server.name : (leftHost?.name ?? THIS_PC));
 
   const loadLocal = useCallback(
     (path: string): Promise<BrowseResult> => (leftId ? api.sftpList(leftSid, path) : path === '' ? api.localRoots() : api.localBrowse(path)),
@@ -387,7 +388,7 @@ export function SftpView({
     const ok =
       !isPc(side)
         ? await askConfirm(`Permanently delete ${what} from ${sideName(side)}?${hasDir ? '\nFolders are deleted with their contents.' : ''}`, { title: 'Delete from server', confirmLabel: 'Delete', danger: true })
-        : await askConfirm(`Move ${what} to the Recycle Bin?`, { title: 'Delete on this PC', confirmLabel: 'Move to Recycle Bin', danger: true });
+        : await askConfirm(`Move ${what} to the ${TRASH}?`, { title: `Delete on ${THIS_PC.replace('This', 'this')}`, confirmLabel: `Move to ${TRASH}`, danger: true });
     if (!ok) return;
     try {
       if (isPc(side)) await api.localDelete(items.map((i) => i.path));
@@ -600,11 +601,11 @@ export function SftpView({
     if (entry) {
       items.push({ label: entry.isDir && one ? 'Open folder' : 'Open', icon: <IconFolder size={14} />, disabled: !one, onClick: () => one && activate(side, one) });
       if (!isPc(side)) items.push({ label: 'Edit (built-in editor)', icon: <IconText size={14} />, disabled: !one || one.isDir, onClick: () => one && setEditing({ entry: one, sessionId: sid(side) }) });
-      if (isPc(side)) items.push({ label: 'Show in Explorer', icon: <IconFolder size={14} />, disabled: !one, onClick: () => one && void api.localReveal(one.path).catch(fail) });
+      if (isPc(side)) items.push({ label: `Show in ${FILE_MANAGER}`, icon: <IconFolder size={14} />, disabled: !one, onClick: () => one && void api.localReveal(one.path).catch(fail) });
       items.push({ label: `${moveWord} (F5)`, icon: side === 'local' ? <IconUpload size={14} /> : <IconDownload size={14} />, separator: true, disabled: !canTransfer, onClick: () => void transferEntries(side, targets, false) });
       items.push({ label: `${moveAway} (F6)`, icon: side === 'local' ? <IconUpload size={14} /> : <IconDownload size={14} />, disabled: !canTransfer, onClick: () => void transferEntries(side, targets, true) });
       items.push({ label: 'Rename (F2)', icon: <IconEdit size={14} />, separator: true, disabled: !one, onClick: () => startRename(side) });
-      items.push({ label: isPc(side) ? 'Delete – Recycle Bin (Del)' : 'Delete (Del)', icon: <IconTrash size={14} />, danger: true, onClick: () => void deleteEntries(side, targets) });
+      items.push({ label: isPc(side) ? `Delete – ${TRASH} (Del)` : 'Delete (Del)', icon: <IconTrash size={14} />, danger: true, onClick: () => void deleteEntries(side, targets) });
       items.push({ label: isPc(side) ? 'Properties (Alt+Enter)' : 'Properties and permissions (Alt+Enter)', icon: <IconFile size={14} />, separator: true, onClick: () => setProps({ side, entries: targets }) });
       items.push({ label: 'Copy path', icon: <IconCopy size={14} />, disabled: !one, onClick: () => one && copyPath(one.path) });
     }
@@ -674,7 +675,7 @@ export function SftpView({
         <label className="sftp-left">
           Left side
           <select value={leftId} onChange={(e) => setLeftId(e.target.value)} disabled={running > 0}>
-            <option value="">This PC</option>
+            <option value="">{THIS_PC}</option>
             {servers
               .filter((x) => x.protocol === 'ssh')
               .sort((a, b) => a.name.localeCompare(b.name))
