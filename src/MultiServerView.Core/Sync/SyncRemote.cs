@@ -15,18 +15,6 @@ public interface ISyncRemote
     Task<long?> UpdateAsync(long expectedVersion, byte[] blob, CancellationToken ct = default);
 }
 
-/// <summary>A copy of the vault that a folder service created when two devices changed it at the same time.</summary>
-public sealed record ConflictCopy(string Path, byte[] Blob);
-
-/// <summary>A store that knows conflict copies from other devices (folder services create them on simultaneous changes).</summary>
-public interface IConflictAware
-{
-    Task<IReadOnlyList<ConflictCopy>> GetConflictCopiesAsync(CancellationToken ct = default);
-
-    /// <summary>Moves an imported copy out of the way (into a subfolder, not deleted).</summary>
-    void Archive(ConflictCopy copy);
-}
-
 /// <summary>Supabase as the store: signs in on the first access and uses the same token afterwards.</summary>
 public sealed class SupabaseRemote : ISyncRemote
 {
@@ -55,15 +43,12 @@ public sealed class SupabaseRemote : ISyncRemote
 
 /// <summary>
 /// A folder as the store, e.g. in OneDrive, iCloud Drive, Dropbox or via Syncthing. The folder service brings the file
-/// to the other devices; the app merges the states. The file is encrypted exactly like the local vault.
+/// to the other devices. The file is encrypted exactly like the local vault.
 /// The "version" is a hash of the content, which is how the app notices that another device changed the file since it was read.
 /// </summary>
-public sealed class FolderRemote : ISyncRemote, IConflictAware
+public sealed class FolderRemote : ISyncRemote
 {
     public const string FileName = "MultiServerView-Vault.msv";
-
-    /// <summary>Subfolder that imported conflict copies are moved into.</summary>
-    public const string ArchiveFolder = "Conflict copies (imported)";
 
     private readonly string _folder;
 
@@ -96,45 +81,6 @@ public sealed class FolderRemote : ISyncRemote, IConflictAware
         if (File.Exists(FilePath) && VersionOf(await ReadAsync(ct)) != expectedVersion) return null;
         await WriteAsync(blob, ct);
         return VersionOf(blob);
-    }
-
-    /// <summary>
-    /// Finds copies of the vault that folder services create on conflicts: OneDrive "MultiServerView-Vault-PCNAME.msv",
-    /// iCloud "… 2.msv", Dropbox "… (conflicted copy …).msv", Syncthing "….sync-conflict-….msv". Everything that starts with the
-    /// name of the vault file and ends with .msv.
-    /// </summary>
-    public async Task<IReadOnlyList<ConflictCopy>> GetConflictCopiesAsync(CancellationToken ct = default)
-    {
-        EnsureFolder();
-        var stem = Path.GetFileNameWithoutExtension(FileName);
-        var result = new List<ConflictCopy>();
-        foreach (var path in Directory.EnumerateFiles(_folder, stem + "*.msv"))
-        {
-            if (string.Equals(Path.GetFileName(path), FileName, StringComparison.OrdinalIgnoreCase)) continue;
-            try
-            {
-                result.Add(new ConflictCopy(path, await File.ReadAllBytesAsync(path, ct)));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Still locked (being synchronized right now): try again on the next sync.
-            }
-        }
-        return result;
-    }
-
-    public void Archive(ConflictCopy copy)
-    {
-        try
-        {
-            var dir = Path.Combine(_folder, ArchiveFolder);
-            Directory.CreateDirectory(dir);
-            File.Move(copy.Path, Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}-{Path.GetFileName(copy.Path)}"), overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Stays where it is and is read again on the next sync - harmless because merging is repeatable.
-        }
     }
 
     /// <summary>Checks whether the folder exists and is writable.</summary>

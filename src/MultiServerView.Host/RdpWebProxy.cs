@@ -166,12 +166,13 @@ public sealed class RdpWebProxy : IDisposable
             using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var up = Task.Run(async () =>
             {
+                var buffer = new byte[16 * 1024];
                 while (!relayCts.IsCancellationRequested)
                 {
-                    var msg = await ReceiveMessageAsync(ws, relayCts.Token);
-                    if (msg == null) break;
-                    await tls.WriteAsync(msg, relayCts.Token);
-                    await tls.FlushAsync(relayCts.Token);
+                    var r = await ws.ReceiveAsync(buffer.AsMemory(), relayCts.Token);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    await tls.WriteAsync(buffer.AsMemory(0, r.Count), relayCts.Token);
+                    if (r.EndOfMessage) await tls.FlushAsync(relayCts.Token);
                 }
             });
             var down = Task.Run(async () =>
@@ -181,7 +182,7 @@ public sealed class RdpWebProxy : IDisposable
                 {
                     var n = await tls.ReadAsync(buffer, relayCts.Token);
                     if (n == 0) break;
-                    await SendAsync(ws, buffer.AsMemory(0, n).ToArray(), relayCts.Token);
+                    await SendAsync(ws, buffer.AsMemory(0, n), relayCts.Token);
                 }
             });
             await Task.WhenAny(up, down);
@@ -293,7 +294,7 @@ public sealed class RdpWebProxy : IDisposable
         }
     }
 
-    private static Task SendAsync(WebSocket ws, byte[] data, CancellationToken ct) =>
+    private static ValueTask SendAsync(WebSocket ws, ReadOnlyMemory<byte> data, CancellationToken ct) =>
         ws.SendAsync(data, WebSocketMessageType.Binary, true, ct);
 }
 

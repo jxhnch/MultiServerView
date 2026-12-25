@@ -46,7 +46,6 @@ public sealed class Bridge : IDisposable
     private readonly PortForwardManager _forwards = new();
     private readonly WebSocketTcpProxy _vncProxy = new();
     private readonly WebProxyHub _web;
-    private readonly ConcurrentDictionary<string, string> _webExternal = new();
     private readonly McpService _mcp;
     private readonly List<Action<object>> _eventTaps = new();
     private readonly ScreenHub _screens;
@@ -516,8 +515,7 @@ public sealed class Bridge : IDisposable
                         return new { native = true, url = page.Url, correction };
                     }
                     // behind a jump host the tunnel's local port replaces the real port
-                    var (frameUrl, externalUrl) = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
-                    _webExternal[sessionId] = externalUrl;
+                    var (frameUrl, _) = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
                     _history.End(hid, true);
                     return new { native = false, url = frameUrl, correction };
                 }
@@ -550,7 +548,6 @@ public sealed class Bridge : IDisposable
                 _webOpening.TryRemove(Str(p, "sessionId"), out _);
                 _platform.Browser?.Close(Str(p, "sessionId"));
                 _web.Close(Str(p, "sessionId"));
-                _webExternal.TryRemove(Str(p, "sessionId"), out _);
                 CloseTunnel(Str(p, "sessionId"));
                 return null;
 
@@ -1133,10 +1130,10 @@ public sealed class Bridge : IDisposable
                 // Power state of all hosts that were imported from Proxmox or VMware: host id -> running | stopped | paused | unknown
                 var states = new Dictionary<string, string>();
                 var all = _vault.List();
-                foreach (var group in all.Where(h => VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out _, out _)).GroupBy(h => h.ProxmoxRef.Split(':')[0]))
+                var asked = all.Where(h => VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out _, out _)).GroupBy(h => h.ProxmoxRef.Split(':')[0]).Select(async group =>
                 {
                     var connection = _vault.FindProxmox(group.Key);
-                    if (connection == null) continue;
+                    if (connection == null) return (group, found: false, vms: null);
                     IReadOnlyList<ProxmoxVm>? vms = null;
                     try
                     {
@@ -1145,6 +1142,10 @@ public sealed class Bridge : IDisposable
                         vms = await client.ListVmsAsync(cts.Token);
                     }
                     catch (Exception ex) when (ex is ProxmoxException or OperationCanceledException or HttpRequestException) { /* not reachable: unknown */ }
+                    return (group, found: true, vms);
+                }).ToList();
+                foreach (var (group, _, vms) in (await Task.WhenAll(asked)).Where(x => x.found))
+                {
                     foreach (var h in group)
                     {
                         var vm = vms != null && VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out var vmNode, out var vmId)
@@ -1795,7 +1796,6 @@ public sealed class Bridge : IDisposable
         _webOpening.Clear();
         _platform.Browser?.CloseAll();
         _web.CloseAll();
-        _webExternal.Clear();
         _rdp.CloseAll();
         _rdpWeb?.CloseAll();
         _vncProxy.CloseAll();
