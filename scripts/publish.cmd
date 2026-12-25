@@ -1,5 +1,5 @@
 @echo off
-rem Builds a portable version into .\publish\MultiServerView.exe  (needs the .NET 8 SDK and Node.js)
+rem Builds a portable version into .\publish\MultiServerView.exe  (needs the .NET 10 SDK and Node.js)
 setlocal
 cd /d "%~dp0\.."
 

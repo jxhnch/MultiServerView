@@ -6,8 +6,8 @@ Contributions are welcome: open an issue or a pull request. Please note the [lic
 
 ## Requirements
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Node.js 20+](https://nodejs.org)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [Node.js 24+](https://nodejs.org)
 
 ## Build
 
@@ -57,7 +57,7 @@ The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to
 
 | Folder | Contents |
 |---|---|
-| `src/MultiServerView.Core` | Vault and crypto, vault sources (folder, GitHub, Supabase), SSH/SFTP/tunnels (SSH.NET), VNC bridge, importers. Platform independent (.NET 8) |
+| `src/MultiServerView.Core` | Vault and crypto, vault sources (folder, GitHub, Supabase), SSH/SFTP/tunnels (SSH.NET), VNC bridge, importers. Platform independent (.NET 10) |
 | `src/MultiServerView.Host` | Shared host logic: bridge to the UI, automatic saving to the vault source, MCP service, web proxy |
 | `src/MultiServerView.App` | Windows app: WinForms window with WebView2, RDP hosting, DPAPI, self-test |
 | `src/MultiServerView.Linux` | Linux app (Photino) and its self-test |
