@@ -51,7 +51,7 @@ The tests also run on Linux and macOS:
 dotnet test tests/MultiServerView.Core.Tests
 ```
 
-The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to a folder with test keys and a local sshd listens on `127.0.0.1:2222` (user `msvtest`). Otherwise they do nothing.
+The SSH/SFTP/tunnel integration tests need a local sshd on `127.0.0.1:2222` and `MSV_SSH_TEST_DIR` pointing to the folder with the test keys. Without it they are reported as skipped. On a Linux test machine `sudo scripts/test-sshd.sh /tmp/sshtest $USER` prepares both (it creates the user `msvtest` with a known password, so only use it on a throwaway machine; the server listens on localhost only).
 
 ## Project layout
 

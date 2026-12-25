@@ -53,6 +53,7 @@ export type HostEvent =
   | { event: 'forward.status'; ruleId: string; running: boolean; error: string | null }
   | { event: 'sftp.progress'; sessionId: string; transferId: string; name: string; done: number; total: number; finished: boolean }
   | { event: 'sftp.externalSaved'; sessionId: string; name: string; error: string | null }
+  | { event: 'sftp.externalLost'; name: string; folder: string; error: string }
   | { event: 'window.state'; maximized: boolean }
   | { event: 'mcp.status'; running: boolean; error: string | null }
   | { event: 'mcp.activity' }
@@ -219,12 +220,13 @@ const persistMock = () => {
   }
 };
 
+const withoutPassword = ({ password, ...rest }: Server): Server => ({ ...rest, hasPassword: !!password });
+
 function demoServers(): Server[] {
   const mk = (s: Partial<Server> & Pick<Server, 'name' | 'host' | 'protocol'>): Server => ({
     id: crypto.randomUUID(),
     port: DEFAULT_PORT[s.protocol],
     username: '',
-    password: '',
     auth: 'password',
     keyId: '',
     identityId: '',
@@ -407,17 +409,21 @@ async function callMock(method: string, params: any): Promise<unknown> {
 
     case 'servers.list':
       need();
-      return mock.servers;
+      return mock.servers.map(withoutPassword);
+    case 'servers.password':
+      need();
+      return { password: mock.servers.find((x) => x.id === params.id)?.password ?? '' };
     case 'servers.save': {
       need();
-      const s = { ...(params as Server) };
+      const { copyPasswordFrom, ...given } = params as Server & { copyPasswordFrom?: string };
+      const s: Server = { ...given, password: given.password ?? mock.servers.find((x) => x.id === (copyPasswordFrom || given.id))?.password ?? '' };
       if (!s.id) s.id = crypto.randomUUID();
       if (!s.port) s.port = DEFAULT_PORT[s.protocol];
       const i = mock.servers.findIndex((x) => x.id === s.id);
       if (i >= 0) mock.servers[i] = s;
       else mock.servers.push(s);
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'servers.delete':
       need();
@@ -430,7 +436,7 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (!s) throw new Error('Server not found.');
       s.lastUsed = new Date().toISOString();
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'hosts.forget':
       return null;
@@ -1078,7 +1084,8 @@ export const api = {
   vaultLock: () => call<void>('vault.lock'),
 
   serversList: () => call<Server[]>('servers.list'),
-  serversSave: (s: Server) => call<Server>('servers.save', s),
+  serversSave: (s: Server, copyPasswordFrom?: string) => call<Server>('servers.save', { ...s, copyPasswordFrom }),
+  serversPassword: (id: string) => call<{ password: string }>('servers.password', { id }),
   serversDelete: (id: string) => call<void>('servers.delete', { id }),
   serversTouch: (id: string) => call<Server>('servers.touch', { id }),
   hostsForget: (id: string) => call<void>('hosts.forget', { id }),

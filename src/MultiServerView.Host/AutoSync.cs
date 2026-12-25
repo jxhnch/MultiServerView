@@ -73,6 +73,18 @@ public sealed class AutoSync : IDisposable
         return outcome;
     }
 
+    /// <summary>
+    /// A newer vault from another device is taken over before it is opened, but a source that does not answer must not keep the
+    /// user waiting: after <paramref name="patience"/> the copy on this PC is used.
+    /// </summary>
+    public async Task RefreshBeforeUnlockAsync(TimeSpan patience)
+    {
+        using var stop = new CancellationTokenSource(patience);
+        var refresh = Task.Run(() => _source.RefreshAsync(stop.Token));
+        try { Handle(await refresh.WaitAsync(patience + TimeSpan.FromMilliseconds(500))); }
+        catch (Exception) { _ = refresh.ContinueWith(t => t.Exception, TaskScheduler.Default); }
+    }
+
     private void Handle(RefreshOutcome outcome)
     {
         switch (outcome)

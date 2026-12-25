@@ -29,10 +29,9 @@ public class FeatureIntegrationTests : IDisposable
 
     private static Func<string, int, string, HostKeyTrust> Accept() => (_, _, _) => HostKeyTrust.NewlyTrusted;
 
-    [Fact]
+    [SshFact]
     public async Task Sftp_stat_chmod_create_file_and_checksum()
     {
-        if (Dir == null) return;
         using var sftp = new SftpSession(Server(), null, Accept());
         await sftp.ConnectAsync();
         await sftp.MakeDirAsync(_remoteRoot);
@@ -63,10 +62,9 @@ public class FeatureIntegrationTests : IDisposable
         await sftp.DeleteAsync(_remoteRoot);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Sftp_browse_upload_download_rename_delete()
     {
-        if (Dir == null) return;
         using var sftp = new SftpSession(Server(), null, Accept());
         var home = await sftp.ConnectAsync();
         Assert.StartsWith("/", home);
@@ -102,10 +100,9 @@ public class FeatureIntegrationTests : IDisposable
         await Assert.ThrowsAnyAsync<Exception>(() => sftp.ListAsync(_remoteRoot));
     }
 
-    [Fact]
+    [SshFact]
     public async Task Sftp_upload_can_be_cancelled()
     {
-        if (Dir == null) return;
         using var sftp = new SftpSession(Server(), null, Accept());
         await sftp.ConnectAsync();
         var big = Path.Combine(_tmp, "big.bin");
@@ -119,10 +116,9 @@ public class FeatureIntegrationTests : IDisposable
         await sftp.DeleteAsync(_remoteRoot);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Local_forward_reaches_the_target_through_ssh()
     {
-        if (Dir == null) return;
         var port = FreePort();
         var rule = new PortForwardEntry { Id = "f1", Type = ForwardType.Local, BindPort = port, DestHost = "127.0.0.1", DestPort = 2222 };
         using var mgr = new PortForwardManager();
@@ -139,10 +135,9 @@ public class FeatureIntegrationTests : IDisposable
         Assert.False(mgr.IsRunning("f1"));
     }
 
-    [Fact]
+    [SshFact]
     public async Task Dynamic_forward_speaks_socks5()
     {
-        if (Dir == null) return;
         var port = FreePort();
         var rule = new PortForwardEntry { Id = "f2", Type = ForwardType.Dynamic, BindPort = port };
         using var mgr = new PortForwardManager();
@@ -157,10 +152,9 @@ public class FeatureIntegrationTests : IDisposable
         Assert.Equal(new byte[] { 0x05, 0x00 }, reply);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Remote_forward_brings_a_local_service_to_the_server()
     {
-        if (Dir == null) return;
         var local = new TcpListener(IPAddress.Loopback, 0);
         local.Start();
         var localPort = ((IPEndPoint)local.LocalEndpoint).Port;
@@ -184,10 +178,9 @@ public class FeatureIntegrationTests : IDisposable
         local.Stop();
     }
 
-    [Fact]
+    [SshFact]
     public async Task Forward_with_busy_port_gives_clear_error()
     {
-        if (Dir == null) return;
         var busy = new TcpListener(IPAddress.Loopback, 0);
         busy.Start();
         var rule = new PortForwardEntry { Id = "f4", Type = ForwardType.Local, BindPort = ((IPEndPoint)busy.LocalEndpoint).Port, DestHost = "127.0.0.1", DestPort = 2222 };
@@ -198,10 +191,9 @@ public class FeatureIntegrationTests : IDisposable
         busy.Stop();
     }
 
-    [Fact]
+    [SshFact]
     public async Task Os_is_detected_after_login()
     {
-        if (Dir == null) return;
         using var s = new SshTerminalSession(Server(), null, Accept());
         await s.ConnectAsync(80, 24);
         var os = await s.DetectOsAsync();
@@ -217,10 +209,9 @@ public class FeatureIntegrationTests : IDisposable
         return p;
     }
 
-    [Fact]
+    [SshFact]
     public async Task Sftp_edit_text_keeps_line_endings_bom_and_detects_foreign_changes()
     {
-        if (Dir == null) return;
         using var sftp = new SftpSession(Server(), null, Accept());
         await sftp.ConnectAsync();
         await sftp.MakeDirAsync(_remoteRoot);
@@ -258,10 +249,9 @@ public class FeatureIntegrationTests : IDisposable
         await sftp.DeleteAsync(_remoteRoot);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Sftp_edit_text_rejects_binary_non_utf8_folders_and_huge_files()
     {
-        if (Dir == null) return;
         using var sftp = new SftpSession(Server(), null, Accept());
         await sftp.ConnectAsync();
         await sftp.MakeDirAsync(_remoteRoot);
