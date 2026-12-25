@@ -188,6 +188,7 @@ export function App() {
           if (e.state !== 'conflict') setConflictHidden(false);
         } else if (e.event === 'mcp.status') setMcpRunning(e.running);
         else if (e.event === 'vault.changed') void refresh();
+        else if (e.event === 'sftp.externalLost') toast(`The last change to "${e.name}" could not be uploaded: ${e.error} Your copy is in ${e.folder}`, 'error', 30000);
         else if (e.event === 'confirm.request')
           void askConfirm(e.message, { title: e.title, confirmLabel: e.confirm, danger: true }).then((ok) => api.confirmReply(e.requestId, ok));
       }),
@@ -724,8 +725,8 @@ export function App() {
   }, [overlayOpen, phase]);
 
   // ---------------------------------------------------------------- Save / delete / import
-  const save = useCallback(async (s: Server): Promise<Server> => {
-    const saved = await api.serversSave(s);
+  const save = useCallback(async (s: Server, copyPasswordFrom?: string): Promise<Server> => {
+    const saved = await api.serversSave(s, copyPasswordFrom);
     setServers((prev) => (prev.some((x) => x.id === saved.id) ? prev.map((x) => (x.id === saved.id ? saved : x)) : [...prev, saved]));
     setPanel((p) => (p ? { ...p, server: saved } : p));
     return saved;
@@ -913,7 +914,7 @@ export function App() {
 
   async function duplicateHost(s: Server) {
     try {
-      await save({ ...s, id: '', name: `${s.name} (copy)`, lastUsed: null, favorite: false });
+      await save({ ...s, id: '', name: `${s.name} (copy)`, lastUsed: null, favorite: false }, s.id);
       toast('Host duplicated');
     } catch (e) {
       toast((e as Error).message, 'error');

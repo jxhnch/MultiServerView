@@ -161,7 +161,7 @@ export function PublicKeyDialog({
 
   function startInstall() {
     // No password saved (and no key): ask right away.
-    if (target && target.auth === 'password' && !target.password && !target.identityId) setNeedLogin('missing');
+    if (target && target.auth === 'password' && !target.hasPassword && !target.identityId) setNeedLogin('missing');
     else void install();
   }
 

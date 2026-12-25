@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MultiServerView.Core;
 using MultiServerView.Core.Mcp;
 using MultiServerView.Core.Update;
@@ -233,13 +234,21 @@ public sealed class Bridge : IDisposable
 
             // ---------------------------------------------------------- Server
             case "servers.list":
-                return _vault.List();
+                return _vault.List().Select(ServerDto).ToList();
+            case "servers.password":
+                return new { password = (_vault.Find(Str(p, "id")) ?? throw new KeyNotFoundException("Server not found.")).Password };
             case "servers.save":
             {
-                var saved = _vault.Upsert(p.Deserialize<ServerEntry>(Json.Options)
-                                          ?? throw new ArgumentException("Invalid server."));
+                var entry = p.Deserialize<ServerEntry>(Json.Options) ?? throw new ArgumentException("Invalid server.");
+                // the interface does not know saved passwords: without the field the stored one stays (or that of the copied host)
+                if (!p.TryGetProperty("password", out var given) || given.ValueKind != JsonValueKind.String)
+                {
+                    var source = Opt(p, "copyPasswordFrom") is { Length: > 0 } copied ? copied : entry.Id;
+                    entry.Password = _vault.Find(source)?.Password ?? "";
+                }
+                var saved = _vault.Upsert(entry);
                 _mcp.InvalidateConnections();
-                return saved;
+                return ServerDto(saved);
             }
             case "servers.delete":
                 _vault.Delete(Str(p, "id"));
@@ -290,7 +299,7 @@ public sealed class Bridge : IDisposable
                 return removed;
             }
             case "servers.touch":
-                return _vault.Touch(Str(p, "id"));
+                return ServerDto(_vault.Touch(Str(p, "id")));
             case "serial.ports":
                 return SerialTerminalSession.PortNames();
             case "hosts.detectOs":
@@ -1566,6 +1575,14 @@ public sealed class Bridge : IDisposable
         p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
             ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
             : throw new ArgumentException($"Missing parameter: {name}");
+
+    private static JsonObject ServerDto(ServerEntry s)
+    {
+        var dto = JsonSerializer.SerializeToNode(s, Json.Options)!.AsObject();
+        dto.Remove("password");
+        dto["hasPassword"] = s.Password.Length > 0;
+        return dto;
+    }
 
     private static object IdentityDto(IdentityEntry i) => new
     {
