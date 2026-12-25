@@ -37,7 +37,7 @@ Only in the Linux and macOS apps (adjustable under Settings, *Remote Desktop (RD
 
 **Web hosts (integrated browser).** Open the web page of a firewall, router, Proxmox or printer in a tab.
 
-- On Windows it is a real browser (WebView2 with a private profile): pages look as usual, with back, forward, reload and an address bar. On Linux the page is shown through a local proxy.
+- On Windows it is a real browser (WebView2 with a private profile): pages look as usual, with back, forward, reload and an address bar. On macOS and Linux the page is shown through a local proxy, with the same buttons and address bar. There the tab only shows the host itself: other addresses open in the system browser.
 - The saved user name and password are filled in on the device's own pages only, and sent once per tab. HTTP basic authentication works too.
 - Jump hosts can be used.
 - A self-signed certificate is accepted the first time and remembered like an SSH host key (see *Known Hosts*). A changed certificate is refused.

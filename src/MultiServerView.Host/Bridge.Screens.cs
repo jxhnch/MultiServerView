@@ -42,7 +42,7 @@ public sealed partial class Bridge
                 var attempt = new object();
                 _webOpening[sessionId] = attempt;
                 var correction = await CorrectWebAddress(server);
-                if (!_webOpening.TryGetValue(sessionId, out var current) || current != attempt) return new { native = false, url = "", correction };
+                if (!_webOpening.TryGetValue(sessionId, out var current) || current != attempt) return new { native = false, url = "", address = "", origin = "", correction };
                 var target = WebTarget.Parse(server);
                 var hid = _history.Begin(server, "web");
                 try
@@ -57,12 +57,12 @@ public sealed partial class Bridge
                             $"The certificate of {target.Host} is different from the one saved earlier. This can mean that someone sits between you and the device. If you changed the certificate on purpose, remove the entry \"web/{target.Host}:{target.Port}\" on the Known hosts page and open the page again.");
                         browser.Open(sessionId, page, Bounds(p));
                         _history.End(hid, true);
-                        return new { native = true, url = page.Url, correction };
+                        return new { native = true, url = page.Url, address = page.Url, origin = page.Origin, correction };
                     }
                     // behind a jump host the tunnel's local port replaces the real port
-                    var (frameUrl, _) = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
+                    var frameUrl = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
                     _history.End(hid, true);
-                    return new { native = false, url = frameUrl, correction };
+                    return new { native = false, url = frameUrl, address = target.Origin + target.StartPath, origin = target.Origin, correction };
                 }
                 catch (Exception ex)
                 {
@@ -81,11 +81,25 @@ public sealed partial class Bridge
                 _platform.Browser?.Command(Str(p, "sessionId"), command, url);
                 return null;
             }
+            case "web.navigate":
+            {
+                // The proxy frame has no browser of its own to command: the UI keeps the history and asks for the address of each page.
+                var sessionId = Str(p, "sessionId");
+                var text = Str(p, "url");
+                var device = _web.Device(sessionId) ?? throw new KeyNotFoundException("The web page is not open.");
+                if (Bool(p, "typed"))
+                    text = WebAddress.TryOnDevice(text, device, out var own) ? own : await UrlResolver.FindAsync(text) ?? text;
+                if (!WebAddress.TryNormalize(text, out var address)) throw new ArgumentException("This is not a valid http or https address.");
+                return new { url = _web.Navigate(sessionId, address) ?? "", address };
+            }
             case "web.openExternal":
             {
-                // Issue a fresh, short-lived, single-use entry URL for this tab (never reuse a static token or pass a remote URL directly).
-                var external = _web.IssueExternalUrl(Str(p, "sessionId"))
-                               ?? throw new KeyNotFoundException("The web page is not open.");
+                // Pages of the device go through the proxy with a fresh, short-lived, single-use entry URL (never a static token).
+                // Other sites are opened directly, http and https only.
+                var sessionId = Str(p, "sessionId");
+                var device = _web.Device(sessionId) ?? throw new KeyNotFoundException("The web page is not open.");
+                if (!WebAddress.TryNormalize(Opt(p, "url"), out var page)) page = device.Origin + device.StartPath;
+                var external = _web.Navigate(sessionId, page) ?? page;
                 using var launched = Process.Start(new ProcessStartInfo(external) { UseShellExecute = true });
                 return null;
             }

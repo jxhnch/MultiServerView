@@ -31,19 +31,32 @@ public sealed class WebProxyHub : IDisposable
 
     /// <summary>
     /// Starts the proxy of a tab. <paramref name="connectHost"/>/<paramref name="connectPort"/> are where to connect to (they differ from
-    /// the target when a jump host tunnel is used). Returns the address for the frame and the address for the system browser.
+    /// the target when a jump host tunnel is used). Returns the address for the frame.
     /// </summary>
-    public (string FrameUrl, string ExternalUrl) Open(string sessionId, WebTarget target, string connectHost, int connectPort, string username, string password)
+    public string Open(string sessionId, WebTarget target, string connectHost, int connectPort, string username, string password)
     {
         Close(sessionId);
         var session = new WebProxySession(target, connectHost, connectPort, username, password, _checkCertificate);
         _sessions[sessionId] = session;
-        return (session.FrameUrl(target.StartPath), session.EntryUrl(target.StartPath));
+        return session.EntryUrl(target.StartPath);
     }
 
-    /// <summary>Issues a fresh single-use entry URL for opening an already-open tab in the system browser.</summary>
-    public string? IssueExternalUrl(string sessionId)
-        => _sessions.TryGetValue(sessionId, out var session) ? session.EntryUrl(session.StartPath) : null;
+    /// <summary>The device a tab was opened for, or null when the tab is not open.</summary>
+    public WebTarget? Device(string sessionId) => _sessions.TryGetValue(sessionId, out var session) ? session.Target : null;
+
+    /// <summary>
+    /// A fresh single-use entry URL for a page of the device (address bar, back, forward, reload, system browser). null = the
+    /// address belongs to another site. Such a site is never shown through a proxy: cookies do not know ports, so its scripts
+    /// could read the cookies of the devices on 127.0.0.1.
+    /// </summary>
+    public string? Navigate(string sessionId, string address)
+    {
+        if (!_sessions.TryGetValue(sessionId, out var session)) throw new KeyNotFoundException("The web page is not open.");
+        var target = WebTarget.Parse(address, 0);
+        return string.Equals(session.Target.Origin, target.Origin, StringComparison.OrdinalIgnoreCase)
+            ? session.EntryUrl(target.StartPath + new Uri(address).Fragment)
+            : null;
+    }
 
     public void Close(string sessionId)
     {
@@ -97,13 +110,14 @@ internal sealed class WebProxySession : IDisposable
     private readonly int _port;
     private readonly string _proxyOrigin;
     private readonly string _cookiePrefix;
-    /// <summary>Scripts added to every page: the cookie handling, then the automatic login.</summary>
+    /// <summary>Scripts added to every page: the cookie handling, the reports for the address bar, then the automatic login.</summary>
     private readonly string _pageScripts;
     private readonly IReadOnlyList<string> _scriptHashes;
+    private const string NavigationScript = "<script>" + WebRewriter.NavigationJs + "</script>";
     private volatile bool _basicActive;
     private volatile string _certificateProblem = "";
 
-    public string StartPath => _target.StartPath;
+    public WebTarget Target => _target;
 
     public WebProxySession(WebTarget target, string connectHost, int connectPort, string username, string password, Func<string, int, string, HostKeyTrust> checkCertificate)
     {
@@ -117,10 +131,10 @@ internal sealed class WebProxySession : IDisposable
         _cookiePrefix = WebRewriter.CookiePrefix(target.Origin);
         var cookieJs = WebRewriter.BuildCookieJs(_cookiePrefix);
         var loginJs = WebRewriter.BuildAutoLoginJs(username, password);
-        var hashes = new List<string> { WebRewriter.ScriptSha256(cookieJs) };
+        var hashes = new List<string> { WebRewriter.ScriptSha256(cookieJs), WebRewriter.ScriptSha256(WebRewriter.NavigationJs) };
         if (loginJs.Length > 0) hashes.Add(WebRewriter.ScriptSha256(loginJs));
         _scriptHashes = hashes;
-        _pageScripts = "<script>" + cookieJs + "</script>" + (loginJs.Length > 0 ? "<script>" + loginJs + "</script>" : "");
+        _pageScripts = "<script>" + cookieJs + "</script>" + NavigationScript + (loginJs.Length > 0 ? "<script>" + loginJs + "</script>" : "");
 
         var handler = new SocketsHttpHandler
         {
@@ -155,9 +169,6 @@ internal sealed class WebProxySession : IDisposable
         _proxyOrigin = $"http://{BindIp}:{_port}";
         _ = Task.Run(AcceptLoop);
     }
-
-    /// <summary>Address for the frame inside the app (uses a short-lived, single-use entry token).</summary>
-    public string FrameUrl(string path) => EntryUrl(path);
 
     /// <summary>First address to open: exchanges a single-use token for the HttpOnly session cookie and redirects to the real page.</summary>
     public string EntryUrl(string path)
@@ -309,10 +320,11 @@ internal sealed class WebProxySession : IDisposable
 
     private static void Fail(HttpListenerContext ctx, int status, string message)
     {
-        var html = $"<!doctype html><meta charset=utf-8><title>{status}</title><body style=\"font:15px system-ui;margin:3rem;color:#444\"><h2>{status}</h2><p>{WebUtility.HtmlEncode(message)}</p>";
+        var html = $"<!doctype html><meta charset=utf-8><title>{status}</title><body style=\"font:15px system-ui;margin:3rem;color:#444\"><h2>{status}</h2><p>{WebUtility.HtmlEncode(message)}</p>{NavigationScript}";
         var bytes = Encoding.UTF8.GetBytes(html);
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "text/html; charset=utf-8";
+        ctx.Response.AppendHeader("Cache-Control", "no-store");
         ctx.Response.ContentLength64 = bytes.Length;
         ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
         ctx.Response.Close();
@@ -430,9 +442,13 @@ internal sealed class WebProxySession : IDisposable
             }
             if (response.Headers.Location != null)
                 output.RedirectLocation = WebRewriter.RewriteLocation(response.Headers.Location.OriginalString, _target.Origin, _proxyOrigin);
+            // The app reloads a page by opening its address again, so a page must never come from the cache unchecked.
+            var html = WebRewriter.IsHtml(response.Content.Headers.ContentType?.ToString());
+            if (html) output.AppendHeader("Cache-Control", response.Headers.CacheControl?.NoStore == true ? "no-store" : "no-cache");
             foreach (var header in response.Headers.Concat(response.Content.Headers))
             {
                 if (SkipResponse.Contains(header.Key)) continue;
+                if (html && header.Key.Equals("Cache-Control", StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (var value in header.Value)
                 {
                     try { output.AppendHeader(header.Key, value); } catch (ArgumentException) { /* restricted header */ }
