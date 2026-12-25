@@ -587,6 +587,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
     }
     case 'web.open':
       return onlyNative('The integrated browser');
+    case 'web.navigate':
+      return onlyNative('The integrated browser');
     case 'web.openExternal':
     case 'web.layout':
     case 'web.command':
@@ -1124,11 +1126,13 @@ export const api = {
 
   vncOpen: (serverId: string, sessionId: string) => call<{ url: string; username: string; password: string }>('vnc.open', { serverId, sessionId }),
   vncClose: (sessionId: string) => call<void>('vnc.close', { sessionId }),
-  webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
+  webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; address: string; origin: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
   webLayout: (sessionId: string, bounds: Rect, visible: boolean) => call<void>('web.layout', { sessionId, ...bounds, visible }),
   webCommand: (sessionId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'go' | 'external', url = '') =>
     call<void>('web.command', { sessionId, command, url }),
-  webOpenExternal: (sessionId: string) => call<void>('web.openExternal', { sessionId }),
+  /** url is empty when the address belongs to another site. */
+  webNavigate: (sessionId: string, url: string, typed: boolean) => call<{ url: string; address: string }>('web.navigate', { sessionId, url, typed }),
+  webOpenExternal: (sessionId: string, url: string) => call<void>('web.openExternal', { sessionId, url }),
   webClose: (sessionId: string) => call<void>('web.close', { sessionId }),
 
   hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),

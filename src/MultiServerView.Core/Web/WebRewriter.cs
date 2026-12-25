@@ -90,6 +90,29 @@ var kept=parts.filter(function(a){var t=a.trim().toLowerCase(),n=t.split('=')[0]
 D.set.call(document,[P+pair].concat(kept).join(';'));}});
 """;
 
+    /// <summary>
+    /// Tells the app around the frame which page is shown, for the address bar and the back and forward buttons: the app cannot
+    /// read that itself because the page has another origin. Links that want a new window are opened in the same tab, links that
+    /// leave the device are handed to the app. Only the page directly inside the app does this, not frames within it and not a page in the system browser.
+    /// </summary>
+    public const string NavigationJs = """
+(function(){try{if(document.currentScript)document.currentScript.remove();}catch(x){}
+var w=window,app=w.parent;if(app===w||app!==w.top||w.__msvNav)return;w.__msvNav=1;
+function say(load){app.postMessage({msv:'page',url:location.href,length:history.length,load:load},'*');}
+['pushState','replaceState'].forEach(function(n){var f=History.prototype[n];
+History.prototype[n]=function(){var r=f.apply(this,arguments);say(false);return r;};});
+w.addEventListener('hashchange',function(){say(false);});
+w.addEventListener('popstate',function(){say(false);});
+w.addEventListener('pagehide',function(){app.postMessage({msv:'gone'},'*');});
+w.addEventListener('pageshow',function(e){if(e.persisted)say(true);});
+w.addEventListener('click',function(e){
+if(e.defaultPrevented||e.button!==0||!e.target||!e.target.closest)return;
+var a=e.target.closest('a[href]');if(!a||a.hasAttribute('download')||!/^https?:$/.test(a.protocol))return;
+if(a.origin!==location.origin){e.preventDefault();app.postMessage({msv:'open',url:a.href},'*');}
+else if(a.target==='_blank'){e.preventDefault();location.assign(a.href);}});
+say(true);})();
+""";
+
     /// <summary>CSP hash token (<c>'sha256-...'</c>) for an inline script body.</summary>
     public static string ScriptSha256(string scriptBody)
         => "'sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(scriptBody))) + "'";

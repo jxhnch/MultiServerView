@@ -36,6 +36,10 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 | `TabBar.tsx`, `HomeNav.tsx`, `SessionViews.tsx` | Tab bar, left menu, content of all open tabs |
 | `appState.ts` | Shared types and constants |
 
+### Web tabs
+
+Windows shows a real browser (`BrowserManager.cs`) and the host commands it with `web.command`. Linux and macOS show a frame with the page from `WebProxy.cs`. There the interface keeps the history (`webHistory.ts`), because the history of the web view is shared by all frames of the window. Every page gets the script `WebRewriter.NavigationJs`, which reports its address to the interface. For the address bar, back, forward and reload, `web.navigate` returns a new single-use address for the frame. Addresses of other sites open in the system browser and never through a proxy: cookies do not know ports, so such a site could read the cookies of the devices on `127.0.0.1`.
+
 ## Rules that must hold
 
 - Secrets do not leave the host. Host lists carry `hasPassword`, the password itself is only read with `servers.password`. Keys, identities and tokens only have `has...` fields. `servers.save` without `password` keeps the stored one.
