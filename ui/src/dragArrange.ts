@@ -75,6 +75,7 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
   let frame = 0;
 
   let retry = 0;
+  let unfocused = false;
 
   const under = () => document.elementFromPoint(at.x, at.y);
 
@@ -133,9 +134,11 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
 
   const move = (e: PointerEvent) => {
     at = { x: e.clientX, y: e.clientY };
+    if (unfocused && !e.buttons) return finish('cancelled');
     if (!ghost) {
       if (Math.hypot(at.x - startX, at.y - startY) < 6) return;
       lift();
+      if (unfocused && handlers.onLeave?.()) return finish('taken');
     }
     e.preventDefault();
     if ((at.x < 0 || at.y < 0 || at.x >= window.innerWidth || at.y >= window.innerHeight) && handlers.onLeave?.()) return finish('taken');
@@ -189,7 +192,12 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
 
   const up = () => finish('dropped');
   const cancel = () => finish('cancelled');
-  const blur = () => finish(ghost && handlers.onLeave?.() ? 'taken' : 'cancelled');
+  // Without the focus the page no longer hears from the pointer outside the window, so the system has to continue. Before the
+  // drag has started it waits for the first movement: Explorer takes the focus shortly after a drop, when the next drag may begin.
+  const blur = () => {
+    if (!ghost && handlers.onLeave) unfocused = true;
+    else finish(ghost && handlers.onLeave?.() ? 'taken' : 'cancelled');
+  };
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     e.stopPropagation();

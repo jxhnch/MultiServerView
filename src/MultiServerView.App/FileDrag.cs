@@ -11,7 +11,9 @@ namespace MultiServerView.App;
 
 public sealed partial class MainForm
 {
-    /// <summary>Called while the mouse button is still down. If it was released already, nothing happens.</summary>
+    private const string TooLate = "You let go before the files could be picked up. Please try again.";
+
+    /// <summary>Called while the mouse button is still down.</summary>
     private Task<FileDragResult> StartFileDrag(FileDrag drag)
     {
         var tcs = new TaskCompletionSource<FileDragResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -21,6 +23,7 @@ public sealed partial class MainForm
             {
                 if ((MouseButtons & MouseButtons.Left) == 0)
                 {
+                    if (!DragSource.IsOver(this)) drag.Fail(TooLate);
                     tcs.SetResult(new FileDragResult());
                     return;
                 }
@@ -29,7 +32,8 @@ public sealed partial class MainForm
                 DragImage.Attach(data, drag.Items.Count, DeviceDpi / 96f);
                 using (new KeepAnswering(() => data.Released))
                     Marshal.ThrowExceptionForHR(DoDragDrop(data, source, (uint)DragDropEffects.Copy, out _));
-                data.Finish();
+                if (source.TooLate) drag.Fail(TooLate);
+                else data.Finish();
                 tcs.SetResult(source.DroppedInside is { } point ? new FileDragResult(true, point.X, point.Y) : new FileDragResult());
             }
             catch (Exception ex)
@@ -78,6 +82,7 @@ internal sealed class DragSource : IDropSource
     private readonly DraggedFiles _data;
     private readonly Func<PointF> _point;
     private readonly Action<double, double, bool> _moved;
+    private bool _shown;
 
     public DragSource(Form window, DraggedFiles data, Func<PointF> point, Action<double, double, bool> moved)
     {
@@ -88,6 +93,9 @@ internal sealed class DragSource : IDropSource
     }
 
     public PointF? DroppedInside { get; private set; }
+
+    /// <summary>The button was released before any program had seen the files.</summary>
+    public bool TooLate { get; private set; }
 
     public int QueryContinueDrag(int escape, uint keys)
     {
@@ -102,18 +110,20 @@ internal sealed class DragSource : IDropSource
             DroppedInside = point;
             return Cancel;
         }
+        TooLate = !_shown;
         _data.Release(ProcessUnderMouse() == "explorer");
         return Drop;
     }
 
     public int GiveFeedback(uint effect)
     {
+        _shown = true;
         if (!IsOver(_window)) return DefaultCursors;
         Cursor.Current = Cursors.Default;
         return Ok;
     }
 
-    private static bool IsOver(Form form)
+    public static bool IsOver(Form form)
     {
         var hwnd = WindowFromPoint(Cursor.Position);
         return hwnd != IntPtr.Zero && GetAncestor(hwnd, GaRoot) == form.Handle;
@@ -171,7 +181,7 @@ internal sealed class DraggedFiles : IDataObject, IDataObjectAsyncCapability
         if (drag.IsLocal) _paths = drag.Items.Select(i => i.Path).ToArray();
         else
         {
-            _folder = FileDrag.NewFolder();
+            _folder = FileDrag.PlanFolder();
             _paths = drag.Items.Select(i => FileDrag.LocalPath(i, _folder)).ToArray();
         }
     }

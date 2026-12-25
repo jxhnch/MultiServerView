@@ -67,6 +67,7 @@ public sealed partial class MainForm
                 return done();
             }
             bool Arrived(string name, long size) => File.Exists(Path.Combine(target, name)) && new FileInfo(Path.Combine(target, name)).Length == size;
+            string LastHandover() { lock (_tap) return _tap.LastOrDefault(t => t.Contains("sftp.handover")) ?? "nothing handed over"; }
             int Handed(string state) { lock (_tap) return _tap.Count(t => t.Contains("sftp.handover") && t.Contains($"\"{state}\"")); }
 
             await Mouse(await At(Row("small.txt")), drop, release: false);
@@ -78,6 +79,11 @@ public sealed partial class MainForm
 
             await Mouse(await At(Row("parcel")), drop);
             Check("Drag: a folder arrives in Explorer", await Until(() => File.Exists(Path.Combine(target, "parcel", "inside.txt")), 20));
+
+            // Explorer takes the focus shortly after a drop, when the next drag may just begin
+            Activate();
+            await Mouse(await At(Row("box")), drop, pressed: () => SetForegroundWindow(explorer));
+            Check("Drag: goes on when Explorer takes the focus", await Until(() => Directory.Exists(Path.Combine(target, "box")), 20), LastHandover());
 
             // a second thread measures how long this window and the target take to answer while the file is downloaded
             async Task BigFile(string to, IntPtr window, int before)
@@ -104,12 +110,12 @@ public sealed partial class MainForm
                     return (own, other, samples);
                 });
                 await Mouse(await At(Row("big.bin")), drop);
-                Check($"Drag: a big file arrives in {to}", await Until(() => Arrived("big.bin", 600_000_000), 90));
+                Check($"Drag: a big file arrives in {to}", await Until(() => Arrived("big.bin", 600_000_000), 90), LastHandover());
                 stop.Cancel();
                 var (slowest, slowestOther, count) = await probe;
                 Check($"Drag: {to} and this window answer during the download", count > 5 && slowest < 1000 && slowestOther < 1000, $"{count} samples, this window at most {slowest} ms, {to} {slowestOther} ms");
             }
-            await BigFile("Explorer", explorer, 2);
+            await BigFile("Explorer", explorer, Handed("running"));
             DesktopShot("09-drag-done.png");
 
             // out of the window and back onto a folder of the same pane
@@ -173,7 +179,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Presses the button at "from" (null = it is still pressed) and moves to "to" in small steps, like a hand.</summary>
-    private static Task Mouse(Point? from, Point to, bool release = true) => Task.Run(async () =>
+    private static Task Mouse(Point? from, Point to, bool release = true, Action? pressed = null) => Task.Run(async () =>
     {
         if (from is { } start)
         {
@@ -181,6 +187,8 @@ public sealed partial class MainForm
             await Task.Delay(300);
             mouse_event(LeftDown, 0, 0, 0, 0);
             await Task.Delay(150);
+            pressed?.Invoke();
+            await Task.Delay(50);
         }
         var begin = from ?? Cursor.Position;
         for (var i = 1; i <= 40; i++)
@@ -230,6 +238,9 @@ public sealed partial class MainForm
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int length);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? type, string title);
