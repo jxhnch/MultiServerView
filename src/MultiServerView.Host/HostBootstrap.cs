@@ -17,6 +17,7 @@ public static class HostBootstrap
         var appSettings = new AppSettingsStore(Path.Combine(dataDir, "settings.json"), platform.Secrets);
         var rdp = rdpFactory(() => appSettings.Current);
         var history = new HistoryStore(Path.Combine(dataDir, "history.json"));
-        return new Bridge(vault, source, history, appSettings, rdp, emit, platform, new InstalledVersion(Path.Combine(dataDir, "last-version.txt")));
+        var deviceUnlock = new DeviceUnlock(vault, platform.DeviceKeys, platform.Secrets, Path.Combine(dataDir, "device-unlock.json"));
+        return new Bridge(vault, source, history, appSettings, rdp, emit, platform, new InstalledVersion(Path.Combine(dataDir, "last-version.txt")), deviceUnlock);
     }
 }

@@ -23,6 +23,17 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 - The host pushes events (`ssh.data`, `vault.changed`, ...). The MCP terminals listen to the same events, so a tap runs for all terminal output and must stay cheap.
 - MCP tools (`McpAppTools.cs`) call the same bridge methods as the interface. Limits (read only, workspaces, local files) and the confirmations are checked there.
 
+## Unlocking with the device
+
+`DeviceUnlock` (Core) encrypts the vault key for a P-256 key of the device (ECDH, HKDF, AES-GCM) after every unlock with the master password. `device-unlock.json` holds the public key and an encrypted handle, the result itself only lives in memory that a restart clears.
+
+| | Key | Memory until the restart |
+|---|---|---|
+| Windows, `WindowsHelloKeys.cs` | The signature of Windows Hello over a fixed challenge decrypts the private key | Volatile registry key `HKCU\Software\MultiServerView\Session` |
+| macOS, `TouchIdKeys.cs` and `packaging/macos/touchid` | Private key in the Secure Enclave, bound to the current fingerprints | POSIX shared memory |
+
+The keychain is not an option on macOS: without an Apple developer signature it refuses entries with Touch ID (error -34018). The Swift library is built by `build-app.sh`, so Touch ID is only offered in the packaged app.
+
 ## How the interface is built
 
 `ui/src/App.tsx` holds the shared state and puts the parts together:
@@ -41,6 +52,7 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 - Secrets do not leave the host. Host lists carry `hasPassword`, the password itself is only read with `servers.password`. Keys, identities and tokens only have `has...` fields. `servers.save` without `password` keeps the stored one.
 - The history never contains typed text or secrets: use `LogSecrets.Hide` and `HistoryStore.TypedText`.
 - AI tools need a confirmation in the window for identities on new addresses, for removing a trusted server key and for remote port forwards.
+- Unlocking with Windows Hello or Touch ID (`DeviceUnlock.cs`) must stay bound to a key that the system releases only after the gesture, never just a yes or no in front of a stored key. The vault key does not go on disk for it: the first unlock after a restart needs the master password.
 - Files that must not get lost are written with `AtomicFile`.
 - Terminal output goes through `SshPump`, which keeps the order.
 - Web tabs stay on `127.0.0.1`. Another loopback address breaks the access cookie in WebKit.
@@ -60,6 +72,7 @@ The version is in `src/Directory.Build.props`. A tag `v*` starts `release.yml`.
 
 ## Open points
 
+- The dialogs of Windows Hello and Touch ID cannot be tested on the build machines (no PIN, no finger). After changes there, try them once on real devices.
 - Updates are checked against a checksum but not signed. A signature needs a key that is kept outside the repository.
 - `VaultStore.List` and `Find` return the live objects. Use `Clone()` before changing one.
 - An unknown server is recognized by its error text (`HostConfirmedAsync`), a typed exception would be safer.

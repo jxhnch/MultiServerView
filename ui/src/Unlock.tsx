@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { api } from './bridge';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, type DeviceUnlock } from './bridge';
 import { IconCloud, IconServer } from './Icons';
 import { TitleStrip } from './WindowControls';
 
@@ -9,6 +9,30 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cloud, setCloud] = useState(false);
+  const [device, setDevice] = useState<DeviceUnlock | null>(null);
+  const deviceButton = useRef<HTMLButtonElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (exists) api.deviceStatus().then(setDevice, () => setDevice(null));
+  }, [exists]);
+
+  useEffect(() => {
+    if (device?.ready && !passwordField.current?.value) deviceButton.current?.focus();
+  }, [device]);
+
+  async function unlockWithDevice() {
+    setError('');
+    setBusy(true);
+    try {
+      if ((await api.deviceUnlock()).unlocked) onDone();
+    } catch (err) {
+      setError((err as Error).message);
+      api.deviceStatus().then(setDevice, () => setDevice(null));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -43,7 +67,7 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
               ? 'Enter your master password to unlock the vault.'
               : 'New vault. The master password encrypts all servers, keys and passwords. There is no recovery if you forget it.'}
           </p>
-          <input type="password" autoFocus placeholder="Master password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <input ref={passwordField} type="password" autoFocus placeholder="Master password" value={pw} onChange={(e) => setPw(e.target.value)} />
           {!exists && (
             <input type="password" placeholder="Repeat password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           )}
@@ -51,6 +75,14 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
           <button className="primary big" disabled={busy || pw.length === 0}>
             {busy ? 'One moment…' : exists ? 'Unlock' : 'Create vault'}
           </button>
+          {exists && device?.ready && (
+            <button ref={deviceButton} type="button" className="big" disabled={busy} onClick={() => void unlockWithDevice()}>
+              Unlock with {device.name}
+            </button>
+          )}
+          {exists && device?.enabled && device.available && !device.ready && (
+            <p className="muted small">{device.name} works again after you have entered the master password once.</p>
+          )}
         </form>
 
         {!exists && (

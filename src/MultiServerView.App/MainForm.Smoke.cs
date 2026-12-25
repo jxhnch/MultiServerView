@@ -502,6 +502,17 @@ public sealed partial class MainForm
         Check("DPAPI: password readable again", dpapiStore.Load().Password == "super-secret-123");
         File.Delete(dpapiFile);
 
+        // 5a. Windows Hello: the runner has no face, finger or PIN, so only the parts without a dialog
+        var hello = new WindowsHelloKeys(Path.Combine(_smokeDir!, "data"));
+        var helloStatus = await Call("vault.deviceStatus");
+        Check("Windows Hello: Windows answers, off by default", helloStatus.GetProperty("name").GetString() == "Windows Hello" && !helloStatus.GetProperty("enabled").GetBoolean(),
+            "available: " + helloStatus.GetProperty("available").GetBoolean());
+        hello.WriteSession([1, 2, 3]);
+        Check("Windows Hello: session memory can be read", hello.ReadSession()?.SequenceEqual(new byte[] { 1, 2, 3 }) == true);
+        Check("Windows Hello: session memory is not written to disk", SessionKeyIsVolatile());
+        hello.ClearSession();
+        Check("Windows Hello: session memory is cleared", hello.ReadSession() == null);
+
         // 5b. Vault source: a folder as the place of the vault, changes are saved there by themselves
         var sourceDir = Path.Combine(_smokeDir!, "source-folder");
         Directory.CreateDirectory(sourceDir);
@@ -667,5 +678,18 @@ public sealed partial class MainForm
         {
             Check("Titelleiste", false, ex.Message);
         }
+    }
+
+    /// <summary>Windows refuses a permanent key below a volatile one.</summary>
+    private static bool SessionKeyIsVolatile()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\MultiServerView\Session", writable: true);
+        try
+        {
+            key!.CreateSubKey("probe").Dispose();
+            key.DeleteSubKey("probe");
+            return false;
+        }
+        catch (IOException) { return true; }
     }
 }

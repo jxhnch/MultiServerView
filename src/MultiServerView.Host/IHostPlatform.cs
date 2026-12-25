@@ -62,6 +62,9 @@ public interface IHostPlatform
     /// <summary>Protects the tokens and passwords of the vault source on disk.</summary>
     ISecretProtector Secrets { get; }
 
+    /// <summary>Windows Hello or Touch ID, or null if the platform has none.</summary>
+    IDeviceKeys? DeviceKeys => null;
+
     /// <summary>The installed app can replace itself with a new version (Windows installer).</summary>
     bool CanSelfUpdate { get; }
 

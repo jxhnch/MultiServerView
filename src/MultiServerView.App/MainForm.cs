@@ -39,7 +39,7 @@ public sealed partial class MainForm : Form
             ? dataOverride
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MultiServerView");
         Controls.Add(_web);
-        var platform = new WindowsPlatform(PickSavePath, PickFolder, WindowCommand);
+        var platform = new WindowsPlatform(PickSavePath, PickFolder, WindowCommand, roaming);
         var browserData = !string.IsNullOrWhiteSpace(dataOverride)
             ? Path.Combine(dataOverride, "webview-hosts")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiServerView", "webview-hosts");

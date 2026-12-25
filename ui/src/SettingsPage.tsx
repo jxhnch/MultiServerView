@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, getPlatform, isNative } from './bridge';
+import { api, getPlatform, isNative, type DeviceUnlock } from './bridge';
 import { KEYBOARD_LAYOUTS } from './rdpInput';
 import { FILE_MANAGER, isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
@@ -49,6 +49,43 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
     <button type="button" role="switch" aria-checked={checked} aria-label={label} className={'switch' + (checked ? ' on' : '')} onClick={() => onChange(!checked)}>
       <i />
     </button>
+  );
+}
+
+function DeviceUnlockRow({ toast }: { toast: (msg: string, kind?: 'ok' | 'error') => void }) {
+  const [device, setDevice] = useState<DeviceUnlock | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.deviceStatus().then(setDevice, () => setDevice(null));
+  }, []);
+
+  if (!device?.name) return null;
+
+  async function change(on: boolean) {
+    setBusy(true);
+    try {
+      setDevice(await (on ? api.deviceEnable() : api.deviceDisable()));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const gesture = isMac ? 'your fingerprint' : 'your face, fingerprint or PIN';
+  const usable = device.available || device.enabled;
+  return (
+    <Row
+      title={`Unlock with ${device.name}`}
+      hint={
+        usable
+          ? `Opens the vault with ${gesture}. Anyone who can unlock this device that way can open the vault too. After a restart the master password is needed once.`
+          : `${device.name} is not available or not set up on this device.`
+      }
+    >
+      {usable && <Switch checked={device.enabled} onChange={(v) => !busy && void change(v)} label={`Unlock with ${device.name}`} />}
+    </Row>
   );
 }
 
@@ -400,6 +437,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
             <IconLock size={15} /> Change…
           </button>
         </Row>
+        <DeviceUnlockRow toast={toast} />
         <Row title="Lock now">
           <button onClick={onLock}>Lock vault</button>
         </Row>
