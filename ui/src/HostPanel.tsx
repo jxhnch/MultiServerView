@@ -109,9 +109,10 @@ export function HostPanel({
       if (action === 'connect') await onConnect(data);
       else if (action === 'sftp') await onSftp(data);
       else {
-        await onSave(data);
+        const saved = await onSave(data);
         savedPw.current = undefined;
-        setS((p) => ({ ...p, password: undefined, hasPassword: data.password === undefined ? p.hasPassword : data.password !== '' }));
+        setS(saved);
+        setTags(saved.tags.join(', '));
         setShowPw(false);
         toast('Saved');
       }

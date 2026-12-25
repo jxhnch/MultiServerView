@@ -140,7 +140,7 @@ internal static class SelfTest
             Check("MCP tools: get_host hides the password", got.Text.Contains("\"hasPassword\":true") && !got.Text.Contains("secret-pw-123"));
             var upd = await Tool("update_host", new { target = "mcp-host", notes = "changed", workspace = "ws1" });
             Check("MCP tools: update_host keeps the other fields", upd.Text.Contains("changed") && upd.Text.Contains("ws1") && upd.Text.Contains("Administrator"));
-            Check("MCP tools: the password survives update_host", (await Call("servers.list")).EnumerateArray().First(x => x.GetProperty("name").GetString() == "mcp-host").GetProperty("password").GetString() == "secret-pw-123");
+            Check("MCP tools: the password survives update_host", (await Call("servers.password", new { id = stored.GetProperty("id").GetString() })).GetProperty("password").GetString() == "secret-pw-123");
             Check("MCP tools: delete_host", !(await Tool("delete_host", new { host = "mcp-host" })).IsError && !(await Call("servers.list")).EnumerateArray().Any(x => x.GetProperty("name").GetString() == "mcp-host"));
             var lf = Path.Combine(local, "mcp-note.txt");
             await Tool("local_write_file", new { path = lf, content = "hello from the AI" });
