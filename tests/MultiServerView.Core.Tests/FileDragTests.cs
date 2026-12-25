@@ -38,6 +38,25 @@ public class FileDragTests
     }
 
     [Fact]
+    public void Only_folders_of_this_window_are_removed_when_it_is_locked()
+    {
+        const string kind = "drag-test";
+        var own = PrivateTemp.NewFolder(kind);
+        var other = Path.Combine(Path.GetDirectoryName(own)!, "of-another-window");
+        Directory.CreateDirectory(other);
+        try
+        {
+            PrivateTemp.RemoveOwn(kind);
+            Assert.False(Directory.Exists(own));
+            Assert.True(Directory.Exists(other));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(other)!, true);
+        }
+    }
+
+    [Fact]
     public void Server_names_cannot_leave_the_download_folder() =>
         Assert.Throws<InvalidOperationException>(() => FileDrag.LocalPath(new FileDragItem("/x/..", "..", true), Path.GetTempPath()));
 

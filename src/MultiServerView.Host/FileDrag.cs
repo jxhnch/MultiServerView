@@ -47,25 +47,25 @@ public sealed class FileDrag
         _moved(x, y, inside);
     }
 
-    /// <summary>A private folder for the downloads. Older ones are removed.</summary>
-    public static string NewFolder()
-    {
-        PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
-        return PrivateTemp.NewFolder("drag");
-    }
+    /// <summary>
+    /// The path of a private folder for the downloads. <see cref="DownloadAsync"/> makes it: while the drag starts nothing may
+    /// wait for the disk, otherwise the button can be released before the system has taken over.
+    /// </summary>
+    public static string PlanFolder() => PrivateTemp.NewPath("drag");
 
     /// <summary>Where <see cref="DownloadAsync"/> puts an item.</summary>
     public static string LocalPath(FileDragItem item, string folder) => SftpSession.SafeLocalChildPath(folder, item.Name);
 
     public Task DownloadAsync(IReadOnlyList<FileDragItem> items, string folder) => RunAsync(async () =>
     {
+        MakeFolder(folder);
         foreach (var item in items) await _session!.DownloadAsync(item.Path, folder, _progress, _cancel);
     });
 
     /// <summary>Downloads one item to exactly this path (the receiving program has chosen it).</summary>
     public Task DownloadToAsync(FileDragItem item, string target) => RunAsync(async () =>
     {
-        var folder = NewFolder();
+        var folder = MakeFolder(PlanFolder());
         try
         {
             await _session!.DownloadAsync(item.Path, folder, _progress, _cancel);
@@ -76,6 +76,13 @@ public sealed class FileDrag
             PrivateTemp.Remove(folder);
         }
     });
+
+    /// <summary>Makes the folder and removes old ones.</summary>
+    private static string MakeFolder(string folder)
+    {
+        PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
+        return PrivateTemp.Create("drag", folder);
+    }
 
     /// <summary>The files could not be handed over.</summary>
     public void Fail(string message)

@@ -83,6 +83,7 @@ public sealed partial class Bridge : IDisposable
         _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
         _mcp.Apply(settings.Current);
         PrivateTemp.Clean("edit", TimeSpan.FromDays(7));
+        PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
     }
 
     /// <summary>Resolves jump hosts (including credentials from identities and keys) for connection chains.</summary>
@@ -233,7 +234,7 @@ public sealed partial class Bridge : IDisposable
         _forwards.StopAll();
         _mcp.InvalidateConnections();
         _confirm.DenyAll();
-        PrivateTemp.Clean("drag", TimeSpan.Zero);
+        PrivateTemp.RemoveOwn("drag");
     }
 
     /// <summary>The vault file was replaced (and is locked): close everything that used the old content.</summary>
