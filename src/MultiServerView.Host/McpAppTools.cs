@@ -139,11 +139,21 @@ internal sealed class McpAppTools : IMcpExtraTools
         if (_history == null || ReadOnlyTools.Contains(name) || name.StartsWith("screen_", StringComparison.Ordinal) || name is "terminal_key" or "terminal_read" or "terminal_close") return;
         var shown = new JsonObject();
         foreach (var (key, value) in args)
-            shown[key] = SecretArguments.Contains(key) ? "***" : value?.DeepClone();
+            shown[key] = SecretArguments.Contains(key) ? "***"
+                : key == "text" ? HistoryStore.TypedText(value?.ToString().Length ?? 0)
+                : HideSecrets(value);
         var text = $"{name} {shown.ToJsonString()}";
         if (text.Length > 500) text = text[..500] + "…";
-        _history.Record("AI tool", "mcp", error == null, error == null ? text : $"{text} — {error}");
+        _history.Record("AI tool", "mcp", error == null, error == null ? text : $"{text} — {LogSecrets.Hide(error)}");
     }
+
+    private static JsonNode? HideSecrets(JsonNode? value) => value switch
+    {
+        JsonValue v when v.TryGetValue<string>(out var s) => LogSecrets.Hide(s),
+        JsonArray items => new JsonArray(items.Select(HideSecrets).ToArray()),
+        JsonObject o => new JsonObject(o.Select(p => KeyValuePair.Create(p.Key, SecretArguments.Contains(p.Key) ? "***" : HideSecrets(p.Value)))),
+        _ => value?.DeepClone()
+    };
 
     // ------------------------------------------------------------------------------------------------ Registration
 

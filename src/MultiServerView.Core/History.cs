@@ -23,7 +23,8 @@ public sealed class HistoryEntry
 
 /// <summary>
 /// Connection history ("Logs"). Stays local only (not in the vault, not synced) and never contains passwords
-/// or terminal content - only when which host was connected and whether it worked.
+/// or terminal content - only when which host was connected and whether it worked. For AI tools the action is added,
+/// with secrets hidden (see <see cref="LogSecrets"/>).
 /// </summary>
 public sealed class HistoryStore
 {
@@ -36,6 +37,7 @@ public sealed class HistoryStore
     {
         _path = path;
         _items = Load();
+        HideOldSecrets();
         EndStale();
     }
 
@@ -55,6 +57,26 @@ public sealed class HistoryStore
         }
         Save();
     }
+
+    /// <summary>Versions up to 1.20.1 stored what an AI tool typed into a terminal and its commands as they were.</summary>
+    private void HideOldSecrets()
+    {
+        var changed = false;
+        foreach (var e in _items.Where(e => e.Kind == "mcp"))
+        {
+            var clean = e.Message.StartsWith("terminal_send {", StringComparison.Ordinal) && !e.Message.Contains(TypedTextMarker, StringComparison.Ordinal)
+                ? "terminal_send (text removed)"
+                : LogSecrets.Hide(e.Message);
+            if (clean == e.Message) continue;
+            e.Message = clean;
+            changed = true;
+        }
+        if (changed) Save();
+    }
+
+    /// <summary>What is stored instead of a text that an AI tool typed.</summary>
+    public static string TypedText(int length) => $"{TypedTextMarker}{length} characters)";
+    private const string TypedTextMarker = "(typed text, ";
 
     public string Begin(ServerEntry server, string kind)
     {
