@@ -42,10 +42,14 @@ public sealed class WebNavigationTests : IDisposable
         return WebTarget.Parse($"http://127.0.0.1:{port}/start", 0);
     }
 
+    /// <summary>Redeems the entry address and loads the page. The cookie is sent by hand: on Windows it is "Secure", which HttpClient does not send over http.</summary>
     private static async Task<(HttpResponseMessage Response, string Body)> Load(string url)
     {
-        using var client = new HttpClient(new HttpClientHandler { CookieContainer = new CookieContainer() });
-        var response = await client.GetAsync(url);
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        using var entry = await client.GetAsync(url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(url), entry.Headers.Location!));
+        request.Headers.Add("Cookie", entry.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+        var response = await client.SendAsync(request);
         return (response, await response.Content.ReadAsStringAsync());
     }
 
