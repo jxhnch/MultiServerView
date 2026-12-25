@@ -19,7 +19,7 @@ public class SshIntegrationTests
         Name = "local", Host = "127.0.0.1", Port = 2222, Username = "msvtest", Password = password
     };
 
-    private static async Task<string> RunAsync(SshTerminalSession s, string command)
+    private static async Task<string> RunAsync(SshTerminalSession s, string command, string expected)
     {
         var output = new StringBuilder();
         var done = new TaskCompletionSource();
@@ -28,13 +28,12 @@ public class SshIntegrationTests
             lock (output)
             {
                 output.Append(Encoding.UTF8.GetString(d));
-                if (output.ToString().Contains("RESULT:")) done.TrySetResult();
+                if (output.ToString().Contains(expected)) done.TrySetResult();
             }
         };
         await s.ConnectAsync(120, 30);
         s.Write(Encoding.UTF8.GetBytes(command + "\n"));
         await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await Task.Delay(200);
         lock (output) return output.ToString();
     }
 
@@ -45,7 +44,7 @@ public class SshIntegrationTests
     public async Task Password_login_runs_a_command()
     {
         using var s = new SshTerminalSession(Server(), null, Accept());
-        var output = await RunAsync(s, "echo RESULT:$((6*7))");
+        var output = await RunAsync(s, "echo RESULT:$((6*7))", "RESULT:42");
         Assert.Contains("RESULT:42", output);
     }
 
@@ -76,7 +75,7 @@ public class SshIntegrationTests
         var server = Server("");
         server.Auth = AuthMethod.Key;
         using var s = new SshTerminalSession(server, key, Accept());
-        var output = await RunAsync(s, "echo RESULT:key-$(whoami)");
+        var output = await RunAsync(s, "echo RESULT:key-$(whoami)", "RESULT:key-msvtest");
         Assert.Contains("RESULT:key-msvtest", output);
     }
 
@@ -91,8 +90,8 @@ public class SshIntegrationTests
         var server = Server("");
         server.Auth = AuthMethod.Key;
         using var s = new SshTerminalSession(server, new KeyEntry { PrivateKey = pem, Passphrase = "pp-secret" }, Accept());
-        var output = await RunAsync(s, "echo RESULT:rsa-ok");
-        Assert.Contains("RESULT:rsa-ok", output);
+        var output = await RunAsync(s, "echo RESULT:rsa-$((6*7))", "RESULT:rsa-42");
+        Assert.Contains("RESULT:rsa-42", output);
     }
 
     [SshFact]
