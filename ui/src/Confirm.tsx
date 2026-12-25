@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 export interface ConfirmOptions {
   title?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   /** Highlighted in red (e.g. when deleting); the focus is then on "Cancel". */
   danger?: boolean;
 }
@@ -78,7 +79,7 @@ export function ConfirmHost({ onOpenChange }: { onOpenChange?: (open: boolean) =
         <div className="actions">
           <span className="grow" />
           <button ref={cancelRef} type="button" onClick={() => answer(false)}>
-            Cancel
+            {current.cancelLabel ?? 'Cancel'}
           </button>
           <button ref={okRef} type="button" className={'primary' + (current.danger ? ' danger' : '')} onClick={() => answer(true)}>
             {current.confirmLabel ?? 'OK'}

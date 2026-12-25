@@ -3,7 +3,7 @@ import { api, type DeviceUnlock } from './bridge';
 import { IconCloud, IconServer } from './Icons';
 import { TitleStrip } from './WindowControls';
 
-export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: boolean; atStart: boolean; onDone: () => void; onVaultInstalled: () => void }) {
+export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: boolean; atStart: boolean; onDone: (withPassword: boolean) => void; onVaultInstalled: () => void }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: 
     setError('');
     setBusy(true);
     try {
-      if ((await api.deviceUnlock()).unlocked) onDone();
+      if ((await api.deviceUnlock()).unlocked) onDone(false);
     } catch (err) {
       setError((err as Error).message);
       api.deviceStatus().then(setDevice, () => setDevice(null));
@@ -56,7 +56,7 @@ export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: 
     try {
       if (exists) await api.vaultUnlock(pw);
       else await api.vaultCreate(pw);
-      onDone();
+      onDone(exists);
     } catch (err) {
       setError((err as Error).message);
     } finally {

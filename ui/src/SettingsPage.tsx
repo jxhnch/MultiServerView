@@ -65,6 +65,7 @@ function DeviceUnlockRow({ toast }: { toast: (msg: string, kind?: 'ok' | 'error'
 
   async function change(on: boolean) {
     setBusy(true);
+    setUiSettings({ deviceUnlockAsked: true });
     try {
       setDevice(await (on ? api.deviceEnable() : api.deviceDisable()));
     } catch (e) {
