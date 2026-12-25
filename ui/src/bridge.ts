@@ -46,6 +46,7 @@ export type HostEvent =
   | { event: 'ssh.info'; sessionId: string; message: string }
   /** A recording of the terminal started (path) or stopped (path null, saved = the finished file). */
   | { event: 'ssh.recording'; sessionId: string; path: string | null; saved: string | null }
+  | { event: 'rdp.fullscreen'; sessionId: string; active: boolean }
   | { event: 'rdp.status'; sessionId: string; state: 'connecting' | 'connected' | 'disconnected'; message: string }
   | { event: 'web.status'; sessionId: string; state: '' | 'connecting' | 'connected' | 'error'; message: string; url: string; canGoBack: boolean; canGoForward: boolean }
   | { event: 'source.status'; kind: string; state: 'local' | 'ready' | 'pending' | 'conflict' | 'error'; message: string; lastSaved?: string | null }
@@ -604,6 +605,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
     case 'rdp.close':
     case 'rdp.suspend':
       return null;
+    case 'rdp.external':
+      return onlyNative('The RDP client');
     case 'teamviewer.open':
       return onlyNative('TeamViewer');
     case 'vms.status':
@@ -1126,7 +1129,10 @@ export const api = {
   hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),
   tailscaleStart: () => call<{ state: string }>('tailscale.start'),
   rdpOpen: (sessionId: string, serverId: string, r: Rect) => call<void>('rdp.open', { sessionId, serverId, ...r }),
-  rdpLayout: (sessionId: string, r: Rect, visible: boolean) => call<void>('rdp.layout', { sessionId, ...r, visible }),
+  rdpLayout: (sessionId: string, r: Rect, visible: boolean, cutout: (Rect & { radius: number }) | null = null) => call<void>('rdp.layout', { sessionId, ...r, visible, cutout }),
+  rdpFullscreen: (sessionId: string) => call<void>('rdp.fullscreen', { sessionId }),
+  rdpKeys: (sessionId: string, combo: string) => call<void>('rdp.keys', { sessionId, combo }),
+  rdpType: (sessionId: string, text: string) => call<{ skipped: number }>('rdp.type', { sessionId, text }),
   rdpClose: (sessionId: string) => call<void>('rdp.close', { sessionId }),
   rdpSuspend: (suspended: boolean) => call<void>('rdp.suspend', { suspended }),
   rdpExternal: (serverId: string) => call<void>('rdp.external', { serverId }),

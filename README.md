@@ -166,7 +166,7 @@ SSH host keys are trusted on first use. If a known key changes, the connection i
 - No Mosh, no AI autocomplete, no team features
 - PuTTY keys (`.ppk`) must first be converted to OpenSSH format in PuTTYgen
 - There is no Termius import
-- Windows: a running RDP window is briefly hidden while a menu, palette or dialog is open. The session keeps running
+- Windows: a running RDP window is briefly hidden while a palette, dialog or tab menu is open. The session keeps running
 
 ## How this project is built
 

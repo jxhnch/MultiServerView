@@ -17,6 +17,6 @@ In a terminal, plain Ctrl combinations belong to the shell, so most app commands
 | `Shift+Enter` / `Shift+click` | Always open a new session when connecting |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Terminal: copy / paste (right click works too) |
 
-When the focus is inside an **RDP session**, all keys go to the remote PC (as in every RDP client). Click another tab with the mouse to leave it.
+When the focus is inside an **RDP session**, all keys go to the remote PC (as in every RDP client). Click another tab with the mouse to leave it. On Windows, `Ctrl+Alt+Break` leaves full screen.
 
 The SFTP F-keys are listed under [SFTP](features.md#sftp).

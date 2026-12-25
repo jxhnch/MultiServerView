@@ -103,7 +103,7 @@ sudo ln -s /Applications/MultiServerView.app/Contents/MacOS/msv /usr/local/bin/m
 
 It is the same app as on Linux (the system web view WKWebView instead of WebKitGTK), with these differences:
 
-- RDP is drawn inside the app; the *Open in external RDP client* action uses the Microsoft "Windows App" if it is installed.
+- RDP is drawn inside the app; *Remote → Open in the RDP client of this computer* uses the Microsoft "Windows App" if it is installed.
 - Cmd shortcuts like other Mac apps (Cmd+K, Cmd+W, Cmd+1...9; switch off in Settings), and in an RDP screen Cmd works like Ctrl.
 - Local terminals use zsh or bash. Files are moved to the Finder trash.
 - Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.
