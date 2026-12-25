@@ -32,6 +32,8 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 | `useTabs.ts`, `useTabDrag.ts` | Open tabs, split views, dragging tabs |
 | `useHosts.ts`, `useImport.ts` | Saving, deleting and arranging hosts, workspaces, importing files |
 | `useVmStates.ts`, `useMcpScreens.ts` | Power state of VMs, screens operated by AI tools |
+| `useSavedTabs.ts`, `RestoreTabs.tsx` | Remembering the open tabs (`tabs.json` through `app.openTabs`) and offering them again. Tabs that need a visible window are `asleep` until they are shown |
+| `TerminalView.tsx`, `TerminalFind.tsx`, `reconnect.ts` | Terminal, search in its output, connecting again after a lost connection |
 | `useShortcuts.ts`, `useAutoLock.ts`, `useUpdateNotices.ts` | Keyboard, automatic lock, update messages |
 | `TabBar.tsx`, `HomeNav.tsx`, `SessionViews.tsx` | Tab bar, left menu, content of all open tabs |
 | `appState.ts` | Shared types and constants |
@@ -46,7 +48,10 @@ Windows shows a real browser (`BrowserManager.cs`) and the host commands it with
 - The history never contains typed text or secrets: use `LogSecrets.Hide` and `HistoryStore.TypedText`.
 - AI tools need a confirmation in the window for identities on new addresses, for removing a trusted server key and for remote port forwards.
 - Files that must not get lost are written with `AtomicFile`.
-- Terminal output goes through `SshPump`, which keeps the order.
+- Terminal output goes through `SshPump`, which keeps the order. Input goes through `sshInput` in `bridge.ts`: the host answers calls in parallel, so the next keys wait until the ones before have arrived.
+- `ssh.closed` has a reason only when the connection was lost. The terminal reconnects by itself only then.
+- A terminal that reconnects by itself must not take the keyboard away from another terminal.
+- The Linux and macOS window uses the same few ports at every start (`StaticFileServer`). The web view keeps the interface settings per port, a random one would lose them.
 - Web tabs stay on `127.0.0.1`. Another loopback address breaks the access cookie in WebKit.
 - Features must not require a separate download of other software.
 - No secrets, vault files or build output in the repository (it is public).

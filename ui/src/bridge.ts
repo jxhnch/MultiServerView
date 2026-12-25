@@ -635,6 +635,11 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return onlyNative('Configuring AI tools');
     case 'app.info':
       return { platform: 'browser', customTitleBar: true, canSelfUpdate: false };
+    case 'app.openTabs':
+      return JSON.parse(localStorage.getItem('msv-mock-tabs') ?? '{"tabs":[],"active":-1}');
+    case 'app.saveOpenTabs':
+      localStorage.setItem('msv-mock-tabs', JSON.stringify(params));
+      return null;
     case 'update.check':
       return { current: 'dev', available: false, version: '', notes: '', pageUrl: '', canInstall: false };
     case 'update.finished':
@@ -1013,6 +1018,35 @@ let platformPromise: Promise<PlatformInfo> | null = null;
 export const getPlatform = (): Promise<PlatformInfo> =>
   (platformPromise ??= isNative ? api.appInfo().catch(() => ({ platform: 'windows' as const, customTitleBar: true, canSelfUpdate: false })) : Promise.resolve({ platform: 'browser' as const, customTitleBar: true, canSelfUpdate: false }));
 
+/** The open tabs as they are remembered for the next start: only the ids of the hosts. */
+export interface SavedTabs {
+  tabs: { kind: 'session' | 'sftp' | 'split'; servers: string[] }[];
+  /** Position of the shown tab, -1 for the host list. */
+  active: number;
+}
+
+/** Keys that wait until the ones before them have arrived, per terminal. */
+const inputs = new Map<string, { waiting: string[] }>();
+
+/** The host answers calls in parallel: keys sent one after the other could otherwise overtake each other. */
+async function sshInput(sessionId: string, data: string): Promise<void> {
+  const running = inputs.get(sessionId);
+  if (running) {
+    running.waiting.push(data);
+    return;
+  }
+  const queue = { waiting: [data] };
+  inputs.set(sessionId, queue);
+  try {
+    while (queue.waiting.length > 0 && inputs.get(sessionId) === queue) {
+      const text = queue.waiting.splice(0).map((part) => atob(part)).join('');
+      await call<void>('ssh.input', { sessionId, data: btoa(text) });
+    }
+  } finally {
+    if (inputs.get(sessionId) === queue) inputs.delete(sessionId);
+  }
+}
+
 export interface UpdateStatus {
   current: string;
   available: boolean;
@@ -1116,13 +1150,18 @@ export const api = {
   serversBulkLogin: (ids: string[], login: BulkLogin) => call<{ changed: number; skipped: number }>('servers.bulkLogin', { ids, ...login }),
   serversDeleteMany: (ids: string[]) => call<number>('servers.deleteMany', { ids }),
 
-  sshOpen: (sessionId: string, serverId: string, cols: number, rows: number, cred?: Credentials) =>
-    call<void>('ssh.open', { sessionId, serverId, cols, rows, ...cred }),
+  sshOpen: (sessionId: string, serverId: string, cols: number, rows: number, cred?: Credentials) => {
+    inputs.delete(sessionId);
+    return call<void>('ssh.open', { sessionId, serverId, cols, rows, ...cred });
+  },
   shellList: () => call<{ id: string; name: string }[]>('shell.list'),
   shellOpen: (sessionId: string, shell: string, cols: number, rows: number) => call<void>('shell.open', { sessionId, shell, cols, rows }),
-  sshInput: (sessionId: string, data: string) => call<void>('ssh.input', { sessionId, data }),
+  sshInput,
   sshResize: (sessionId: string, cols: number, rows: number) => call<void>('ssh.resize', { sessionId, cols, rows }),
-  sshClose: (sessionId: string) => call<void>('ssh.close', { sessionId }),
+  sshClose: (sessionId: string) => {
+    inputs.delete(sessionId);
+    return call<void>('ssh.close', { sessionId });
+  },
 
   vncOpen: (serverId: string, sessionId: string) => call<{ url: string; username: string; password: string }>('vnc.open', { serverId, sessionId }),
   vncClose: (sessionId: string) => call<void>('vnc.close', { sessionId }),
@@ -1286,6 +1325,8 @@ export const api = {
   sourceSignUp: (c: SourceConfigInput) => call<{ signedIn: boolean }>('source.signUp', c),
   sourcePickFolder: () => call<{ path: string | null }>('source.pickFolder'),
   appInfo: () => call<PlatformInfo>('app.info'),
+  openTabs: () => call<SavedTabs>('app.openTabs'),
+  saveOpenTabs: (tabs: SavedTabs) => call<void>('app.saveOpenTabs', { ...tabs }),
   rdpWeb: (sessionId: string, serverId: string) =>
     call<{ url: string; host: string; username: string; domain: string; password: string; credssp: boolean; keyboardLayout: number }>('rdp.web', { sessionId, serverId }),
   windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close' | 'fullscreen') => call<{ maximized: boolean }>('window.command', { command }),

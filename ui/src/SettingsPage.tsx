@@ -4,6 +4,7 @@ import { KEYBOARD_LAYOUTS } from './rdpInput';
 import { FILE_MANAGER, isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
 import { IconClose, IconLock, IconRefresh } from './Icons';
+import { shortcut } from './shortcut';
 import { offerUpdate } from './updates';
 import { FONTS, THEMES, findFont, findTheme, getTermSettings, onTermSettings, setTermSettings, type TermSettings } from './terminalThemes';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
@@ -187,6 +188,12 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         </Row>
       </Card>
 
+      <Card title="Tabs">
+        <Row title="Tabs of the last time" hint={`What happens after a start or unlocking with the tabs that were open before. ${shortcut('Ctrl+Shift+T', '⇧⌘T')} opens them in any case.`}>
+          <Seg value={ui.restoreTabs} onChange={(v) => setUiSettings({ restoreTabs: v })} options={[{ value: 'ask', label: 'Ask' }, { value: 'always', label: 'Open' }, { value: 'never', label: 'Leave closed' }]} />
+        </Row>
+      </Card>
+
       <Card title="Terminal" subtitle="Applies to all SSH terminals, including the split view.">
         <div className="term-preview" style={{ background: theme.bg, color: theme.fg, fontFamily: font.css, fontSize: term.fontSize }}>
           <div>
@@ -268,6 +275,9 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
                 <input type="number" min={0} max={600} value={host.sshKeepAliveSeconds} onChange={(e) => updateHost({ sshKeepAliveSeconds: Number(e.target.value) })} />
                 <span className="muted small">seconds</span>
               </div>
+            </Row>
+            <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the computer wakes up, an SSH terminal connects again by itself (up to 8 attempts). A program that was running in the old session is not continued, use tmux or screen for that.">
+              <Switch checked={ui.sshAutoReconnect} onChange={(v) => setUiSettings({ sshAutoReconnect: v })} label="Reconnect SSH automatically" />
             </Row>
             <Row title="Connection timeout" hint="How long to wait for the server before giving up.">
               <div className="num-field">

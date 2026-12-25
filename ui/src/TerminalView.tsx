@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { api, binaryToB64, fromB64, onEvent, toB64 } from './bridge';
+import { IconSearch } from './Icons';
 import { isMac } from './platform';
+import { needsPerson, RETRY_SECONDS } from './reconnect';
 import { SessionFrame } from './SessionFrame';
+import { shortcut } from './shortcut';
+import { TerminalFind } from './TerminalFind';
 import { AppearanceMenu, SftpButton, SnippetMenu } from './TerminalTools';
 import { findFont, findTheme, getTermSettings, onTermSettings, toXtermTheme } from './terminalThemes';
 import { PasswordPrompt, isAuthError, type Credentials } from './PasswordPrompt';
 import type { Server, SessionStatus } from './types';
-
+import { getUiSettings } from './uiSettings';
 
 /**
  * Turns off every input mode a remote program may have left on (mouse tracking of tmux/htop/Claude Code, ...), so the
@@ -69,6 +74,9 @@ export function TerminalView({
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  /** Search bar: 0 = closed, every other value puts the cursor into it again. */
+  const [find, setFind] = useState(0);
   const statusRef = useRef<SessionStatus>('connecting');
   const activeRef = useRef(active);
   const credRef = useRef<Credentials | undefined>(undefined);
@@ -86,7 +94,15 @@ export function TerminalView({
   const keysSinceDataRef = useRef(0);
   const stuckTimerRef = useRef(0);
   const tailRef = useRef('');
-  const [bg, setBg] = useState(() => findTheme(getTermSettings().theme).bg);
+  const [theme, setTheme] = useState(() => findTheme(getTermSettings().theme));
+  /** The connection broke (it was not ended by the person or the server's shell): only then the terminal connects again by itself. */
+  const lostRef = useRef(false);
+  const attemptRef = useRef(0);
+  /** The server answers the check whether the connection is alive. */
+  const answersRef = useRef(false);
+  const connectedAtRef = useRef(0);
+  const waitTimerRef = useRef(0);
+  const [waiting, setWaiting] = useState<{ attempt: number; seconds: number } | null>(null);
   activeRef.current = active;
   reconnectRef.current = onReconnect;
   const inputRef = useRef(onUserInput);
@@ -96,6 +112,38 @@ export function TerminalView({
     statusRef.current = s;
     setStatusState(s);
     onStatus(tabId, s);
+  };
+
+  const stopWaiting = () => {
+    window.clearInterval(waitTimerRef.current);
+    setWaiting(null);
+  };
+
+  /** Plans the next attempt. False if the terminal stays disconnected. */
+  const reconnectLater = (): boolean => {
+    window.clearInterval(waitTimerRef.current);
+    const attempt = attemptRef.current;
+    if (!lostRef.current || !getUiSettings().sshAutoReconnect || attempt >= RETRY_SECONDS.length) {
+      setWaiting(null);
+      return false;
+    }
+    attemptRef.current = attempt + 1;
+    const due = Date.now() + RETRY_SECONDS[attempt] * 1000;
+    setWaiting({ attempt: attempt + 1, seconds: RETRY_SECONDS[attempt] });
+    waitTimerRef.current = window.setInterval(() => {
+      const seconds = Math.ceil((due - Date.now()) / 1000);
+      if (seconds > 0) return setWaiting({ attempt: attempt + 1, seconds });
+      window.clearInterval(waitTimerRef.current);
+      reconnectRef.current();
+    }, 500);
+    return true;
+  };
+
+  const giveUp = () => {
+    lostRef.current = false;
+    stopWaiting();
+    termRef.current?.writeln('\x1b[2mPress Enter to reconnect.\x1b[0m');
+    termRef.current?.focus();
   };
 
   // ---------------------------------------------------------------- Build the terminal once
@@ -113,6 +161,9 @@ export function TerminalView({
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    searchRef.current = search;
     term.loadAddon(
       new WebLinksAddon((event, uri) => {
         if (!event.ctrlKey && !event.metaKey) return;
@@ -193,8 +244,9 @@ export function TerminalView({
     hostEl.addEventListener('compositionend', onCompositionEnd, true);
     // a click anywhere in the terminal area (also the padding) and coming back to the window give the keyboard back to the terminal
     const wrap = hostEl.parentElement;
-    const refocus = () => {
-      if (activeRef.current) term.focus();
+    const inFind = (el: EventTarget | null) => el instanceof Element && !!el.closest('.term-find');
+    const refocus = (e: Event) => {
+      if (activeRef.current && !inFind(e.target) && !(e.type === 'focus' && inFind(document.activeElement))) term.focus();
     };
     wrap?.addEventListener('mousedown', refocus);
     window.addEventListener('focus', refocus);
@@ -252,7 +304,11 @@ export function TerminalView({
       else if (e.event === 'ssh.closed') {
         setStatus('closed');
         resetModes(term);
-        term.writeln(`\r\n\x1b[33m● Disconnected${e.reason ? ` (${e.reason})` : ''}. Press Enter to reconnect.\x1b[0m`);
+        // Only a session that held for a while starts counting again: a server that drops every login must not be asked forever.
+        if (Date.now() - connectedAtRef.current > 30_000) attemptRef.current = 0;
+        lostRef.current = server.protocol === 'ssh' && e.reason !== null;
+        const again = reconnectLater();
+        term.writeln(`\r\n\x1b[33m● Disconnected${e.reason ? ` (${e.reason})` : ''}.${again ? '' : ' Press Enter to reconnect.'}\x1b[0m`);
         if (recordingRef.current) {
           term.writeln(`\x1b[2m● Recording saved: ${recordingRef.current}\x1b[0m`);
           setRecording(null);
@@ -267,7 +323,7 @@ export function TerminalView({
 
     // Copy selected text automatically (if enabled in the settings)
     term.onSelectionChange(() => {
-      if (getTermSettings().copyOnSelect && term.hasSelection()) navigator.clipboard?.writeText(term.getSelection()).catch(() => undefined);
+      if (getTermSettings().copyOnSelect && term.hasSelection() && !inFind(document.activeElement)) navigator.clipboard?.writeText(term.getSelection()).catch(() => undefined);
     });
 
     // Change appearance live (theme, font, size)
@@ -278,7 +334,7 @@ export function TerminalView({
       term.options.cursorStyle = n.cursorStyle;
       term.options.cursorBlink = n.cursorBlink;
       term.options.scrollback = n.scrollback;
-      setBg(findTheme(n.theme).bg);
+      setTheme(findTheme(n.theme));
       requestAnimationFrame(() => {
         try {
           if (hostRef.current && hostRef.current.clientWidth > 0) fit.fit();
@@ -299,9 +355,11 @@ export function TerminalView({
       wrap?.removeEventListener('mousedown', refocus);
       window.removeEventListener('focus', refocus);
       window.clearTimeout(deadTimer);
+      window.clearInterval(waitTimerRef.current);
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
+      searchRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId]);
@@ -312,6 +370,8 @@ export function TerminalView({
     const fit = fitRef.current;
     if (!term || !fit) return;
     let cancelled = false;
+    stopWaiting();
+    const byItself = lostRef.current;
 
     // Modes the previous program switched on (mouse tracking of tmux/htop, ...) must not survive into the new session:
     // otherwise every mouse move is typed into the new shell as "35;171;12M"
@@ -349,8 +409,12 @@ export function TerminalView({
       .then(() => {
         if (cancelled) return;
         setStatus('connected');
+        lostRef.current = false;
+        connectedAtRef.current = Date.now();
         // a fresh, empty input field: WebKit (Linux) sometimes keeps the old one in a state where no key arrives
-        if (activeRef.current) {
+        // (but do not take the keyboard away from another terminal or the search bar when this one came back by itself)
+        const focused = document.activeElement;
+        if (activeRef.current && (!byItself || !focused || focused === document.body || hostRef.current?.contains(focused))) {
           term.textarea?.blur();
           if (term.textarea) term.textarea.value = '';
           term.focus();
@@ -362,7 +426,8 @@ export function TerminalView({
         if (cancelled) return;
         setStatus('error');
         term.writeln(`\r\n\x1b[31m✖ ${err.message}\x1b[0m`);
-        term.writeln('\x1b[2mPress Enter to try again.\x1b[0m');
+        if (needsPerson(err.message)) lostRef.current = false;
+        if (!reconnectLater()) term.writeln('\x1b[2mPress Enter to try again.\x1b[0m');
         if (isAuthError(err.message)) setPrompt('failed');
       });
 
@@ -372,6 +437,89 @@ export function TerminalView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId, reconnectKey, retry]);
+
+  // ---------------------------------------------------------------- Network change and wake-up
+  useEffect(() => {
+    if (server.protocol !== 'ssh') return;
+    let gone = false;
+    let checking = false;
+    const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+    /** After waking up a dead connection can look alive for minutes. It gets some time, because the network comes back late. */
+    const check = async () => {
+      if (checking || !getUiSettings().sshAutoReconnect || statusRef.current !== 'connected' || !answersRef.current) return;
+      checking = true;
+      const since = connectedAtRef.current;
+      const same = () => !gone && statusRef.current === 'connected' && connectedAtRef.current === since;
+      const asked = Date.now();
+      let alive = false;
+      for (let i = 0; i < 4 && !alive && same(); i++) {
+        const answer = api.sshPing(tabId).then(
+          (ok) => void (alive = alive || ok),
+          () => undefined,
+        );
+        await Promise.race([answer, pause(5000)]);
+        alive = alive || lastDataRef.current > asked;
+        if (!alive && i < 3) await pause(1000);
+      }
+      checking = false;
+      if (alive || !same()) return;
+      lostRef.current = true;
+      attemptRef.current = 0;
+      termRef.current?.writeln('\r\n\x1b[33m● The connection does not answer any more.\x1b[0m');
+      reconnectRef.current();
+    };
+    const onOnline = () => {
+      if (statusRef.current === 'connected') void check();
+      else if (lostRef.current && statusRef.current !== 'connecting' && getUiSettings().sshAutoReconnect) {
+        attemptRef.current = 0;
+        reconnectRef.current();
+      }
+    };
+    let lastTick = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      if (now - lastTick > 20_000) void check();
+      lastTick = now;
+    }, 5000);
+    window.addEventListener('online', onOnline);
+    return () => {
+      gone = true;
+      window.clearInterval(timer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [tabId, server.protocol]);
+
+  // Some devices (switches, routers) do not answer the check at all: for them it says nothing about the connection.
+  useEffect(() => {
+    answersRef.current = false;
+    if (status !== 'connected' || server.protocol !== 'ssh') return;
+    const id = window.setTimeout(() => void api.sshPing(tabId).then((ok) => (answersRef.current = ok), () => undefined), 3000);
+    return () => window.clearTimeout(id);
+  }, [tabId, status, server.protocol]);
+
+  // ---------------------------------------------------------------- Search
+  const bareRef = useRef(bare);
+  bareRef.current = bare;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'f' || e.altKey || !activeRef.current) return;
+      const mac = isMac && e.metaKey && !e.ctrlKey && !e.shiftKey && getUiSettings().macShortcuts;
+      if (!mac && !(e.ctrlKey && e.shiftKey && !e.metaKey)) return;
+      // in a split view the terminal with the cursor is meant; a dialog above the terminal keeps its keys
+      const focused = document.activeElement;
+      const mine = hostRef.current?.closest('.session')?.contains(focused);
+      if (!mine && (bareRef.current || (focused && focused !== document.body && !focused.closest('.tabbar')))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setFind((n) => n + 1);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  const closeFind = () => {
+    setFind(0);
+    termRef.current?.focus();
+  };
 
   // ---------------------------------------------------------------- Sender for broadcast
   useEffect(() => {
@@ -452,6 +600,21 @@ export function TerminalView({
     </div>
   );
 
+  const again = waiting !== null || (status === 'connecting' && lostRef.current);
+  const lostBanner = again && (
+    <div className="term-stuck" role="status">
+      <span>
+        {waiting ? `Connection lost. Connecting again in ${waiting.seconds} s` : 'Connection lost. Connecting again …'} (attempt {Math.max(1, attemptRef.current)} of {RETRY_SECONDS.length})
+      </span>
+      {waiting && (
+        <button className="primary" title={shortcut('Ctrl+Shift+R', '⌘R')} onClick={onReconnect}>
+          Now
+        </button>
+      )}
+      {waiting && <button onClick={giveUp}>Stop</button>}
+    </div>
+  );
+
   const passwordModal = prompt !== 'none' && (
     <PasswordPrompt
       server={server}
@@ -470,6 +633,7 @@ export function TerminalView({
       bare={bare}
       server={server}
       status={status}
+      quiet={again}
       onReconnect={onReconnect}
       onDuplicate={onDuplicate}
       onEdit={onEdit}
@@ -483,6 +647,9 @@ export function TerminalView({
             }}
             onManage={onManageSnippets}
           />
+          <button title={`Find in the output (${shortcut('Ctrl+Shift+F', '⌘F')})`} aria-label="Find in the output" onClick={() => setFind((n) => n + 1)}>
+            <IconSearch size={15} />
+          </button>
           <AppearanceMenu />
           <button
             className={'ghost rec-button' + (recording ? ' on' : '')}
@@ -500,9 +667,11 @@ export function TerminalView({
         </>
       }
     >
-      <div className="term-wrap" style={{ background: bg }}>
+      <div className="term-wrap" style={{ background: theme.bg }}>
         <div className="term-host" ref={hostRef} />
+        {find > 0 && termRef.current && searchRef.current && <TerminalFind term={termRef.current} search={searchRef.current} theme={theme} focusKey={find} onClose={closeFind} />}
         {stuckBanner}
+        {lostBanner}
       </div>
       {passwordModal}
     </SessionFrame>

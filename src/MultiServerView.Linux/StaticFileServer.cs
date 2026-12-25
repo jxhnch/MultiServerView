@@ -5,7 +5,7 @@ using MultiServerView.Host;
 
 namespace MultiServerView.Linux;
 
-/// <summary>Serves the built UI from a folder on 127.0.0.1 (random port). Nothing but static files.</summary>
+/// <summary>Serves the built UI from a folder on 127.0.0.1. Nothing but static files.</summary>
 internal sealed class StaticFileServer : IDisposable
 {
     private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
@@ -19,7 +19,7 @@ internal sealed class StaticFileServer : IDisposable
     private readonly string _root;
     private readonly int _port;
     private readonly string? _ipcToken;
-    private readonly HttpListener _listener = new();
+    private readonly HttpListener _listener;
     private readonly CancellationTokenSource _cts = new();
 
     public string Url { get; }
@@ -28,11 +28,41 @@ internal sealed class StaticFileServer : IDisposable
     {
         _root = Path.GetFullPath(root);
         _ipcToken = ipcToken;
-        _port = FreePort();
-        Url = $"http://127.0.0.1:{_port}/";
-        _listener.Prefixes.Add(Url);
-        _listener.Start();
+        (_listener, _port) = Listen();
+        Url = Address(_port);
         _ = Task.Run(LoopAsync);
+    }
+
+    /// <summary>
+    /// The web view keeps the settings of the interface (theme, automatic lock, ...) per address including the port. A new port
+    /// at every start would lose them, so the same few ports are tried first.
+    /// </summary>
+    private static readonly int[] UsualPorts = [47701, 47702, 47703, 47704, 47705];
+
+    private static string Address(int port) => $"http://127.0.0.1:{port}/";
+
+    private static (HttpListener Listener, int Port) Listen()
+    {
+        foreach (var port in UsualPorts)
+            if (TryListen(port) is { } listener) return (listener, port);
+        var free = FreePort();
+        return (TryListen(free) ?? throw new InvalidOperationException("No free local port for the user interface."), free);
+    }
+
+    private static HttpListener? TryListen(int port)
+    {
+        var listener = new HttpListener();
+        listener.Prefixes.Add(Address(port));
+        try
+        {
+            listener.Start();
+            return listener;
+        }
+        catch (HttpListenerException)
+        {
+            listener.Close();
+            return null;
+        }
     }
 
     private static int FreePort()

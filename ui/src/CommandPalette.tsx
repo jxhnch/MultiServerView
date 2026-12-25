@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IconCloud, IconKey, IconLock, IconPlus, IconSettings } from './Icons';
+import { IconCloud, IconKey, IconLock, IconPlus, IconRefresh, IconSettings } from './Icons';
 import { HostTile } from './HostTile';
 import { filterServers } from './search';
 import { shortcut } from './shortcut';
 import type { Server } from './types';
 
-export type PaletteAction = 'new' | 'settings' | 'keys' | 'cloud' | 'lock';
+export type PaletteAction = 'new' | 'settings' | 'keys' | 'cloud' | 'reopen' | 'lock';
 
 interface Item {
   key: string;
@@ -20,6 +20,7 @@ const ACTIONS: Item[] = [
   { key: 'a-settings', action: 'settings', label: 'Settings' },
   { key: 'a-keys', action: 'keys', label: 'Manage keys' },
   { key: 'a-cloud', action: 'cloud', label: 'Sync' },
+  { key: 'a-reopen', action: 'reopen', label: 'Open closed tabs again', hint: shortcut('Ctrl+Shift+T', '⇧⌘T') },
   { key: 'a-lock', action: 'lock', label: 'Lock vault' },
 ];
 
@@ -75,7 +76,7 @@ export function CommandPalette({
   }
 
   const actionIcon = (a?: PaletteAction) =>
-    a === 'new' ? <IconPlus size={16} /> : a === 'settings' ? <IconSettings size={16} /> : a === 'keys' ? <IconKey size={16} /> : a === 'cloud' ? <IconCloud size={16} /> : <IconLock size={16} />;
+    a === 'new' ? <IconPlus size={16} /> : a === 'settings' ? <IconSettings size={16} /> : a === 'keys' ? <IconKey size={16} /> : a === 'cloud' ? <IconCloud size={16} /> : a === 'reopen' ? <IconRefresh size={16} /> : <IconLock size={16} />;
 
   return (
     <div className="overlay top" onMouseDown={onClose}>

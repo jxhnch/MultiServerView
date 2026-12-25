@@ -25,12 +25,16 @@ export interface UiSettings {
   rdpFileDrop: boolean;
   /** RDP in the app: press Ctrl+V on the remote PC right after files were dropped. */
   rdpAutoPaste: boolean;
+  /** SSH: connect again after the connection was lost or the computer woke up. */
+  sshAutoReconnect: boolean;
+  /** Tabs that were open last time: ask, open them right away, or leave them closed. */
+  restoreTabs: 'ask' | 'always' | 'never';
   /** Mac: Cmd shortcuts for the app (Cmd+K, Cmd+W, Cmd+1...9, ...). */
   macShortcuts: boolean;
 }
 
 const KEY = 'msv-ui';
-const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, macShortcuts: true };
+const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, sshAutoReconnect: true, restoreTabs: 'ask', macShortcuts: true };
 let current: UiSettings = load();
 const listeners = new Set<(s: UiSettings) => void>();
 

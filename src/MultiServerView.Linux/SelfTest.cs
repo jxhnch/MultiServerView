@@ -73,6 +73,9 @@ internal static class SelfTest
             Check("Secrets are stored encrypted (key file, mode 600)", !sealedText.Contains("ghp_") && secret.Unprotect(sealedText) == "ghp_secret-token" &&
                   (File.GetUnixFileMode(Path.Combine(data, "secret.key")) & (UnixFileMode.GroupRead | UnixFileMode.OtherRead)) == 0);
 
+            await Call("app.saveOpenTabs", new { tabs = new[] { new { kind = "session", servers = new[] { "some-id" } } }, active = 0 });
+            Check("Open tabs are remembered", (await Call("app.openTabs")).GetProperty("tabs")[0].GetProperty("servers")[0].GetString() == "some-id" && File.Exists(Path.Combine(data, "tabs.json")));
+
             // vault source: a folder, changes are saved there by themselves
             var sourceDir = Path.Combine(dir, "source-folder");
             Directory.CreateDirectory(sourceDir);

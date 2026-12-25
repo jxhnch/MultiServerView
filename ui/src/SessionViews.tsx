@@ -24,7 +24,7 @@ interface Props {
 }
 
 /** The content of all open tabs. They stay mounted, only the active one is shown. */
-export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatus, closeTab, reconnect, popOut }, servers, byId, open, duplicate, openPanel, goTo, toast }: Props) {
+export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatus, closeTab, reconnect, reconnectPanes, popOut }, servers, byId, open, duplicate, openPanel, goTo, toast }: Props) {
   const terminals = useRef(new Map<string, HTMLDivElement>());
   const senders = useRef(new Map<string, (text: string) => void>());
 
@@ -41,7 +41,7 @@ export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatu
                 nodes={terminals.current}
                 broadcast={!!t.broadcast}
                 onBroadcast={(on) => setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, broadcast: on } : x)))}
-                onReconnect={(pane) => setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, panes: x.panes!.map((p) => (p.id === pane ? { ...p, reconnectKey: p.reconnectKey + 1 } : p)) } : x)))}
+                onReconnect={(pane) => reconnectPanes(t.id, [pane])}
                 onClosePane={(pane) => setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, panes: x.panes!.filter((p) => p.id !== pane) } : x)))}
                 onPopOut={(pane) => popOut(t.id, pane)}
                 onEdit={openPanel}
@@ -50,7 +50,7 @@ export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatu
           );
         }
         const s = byId.get(t.serverId);
-        if (!s) return null;
+        if (!s || t.asleep) return null;
         const common = {
           tabId: t.id,
           server: s,
@@ -104,11 +104,7 @@ export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatu
                         active={active === t.id}
                         reconnectKey={pane.reconnectKey}
                         onStatus={setStatus}
-                        onReconnect={() =>
-                          inSplit
-                            ? setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, panes: x.panes!.map((p) => (p.id === pane.id ? { ...p, reconnectKey: p.reconnectKey + 1 } : p)) } : x)))
-                            : reconnect(t.id)
-                        }
+                        onReconnect={() => (inSplit ? reconnectPanes(t.id, [pane.id]) : reconnect(t.id))}
                         onDuplicate={() => duplicate(t.id)}
                         onEdit={() => openPanel(s)}
                         onOpenSftp={() => void open(s, false, 'sftp')}

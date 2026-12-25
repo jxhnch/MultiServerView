@@ -57,6 +57,11 @@ public sealed partial class Bridge
             }
             case "app.info":
                 return new { platform = _platform.Name, customTitleBar = _platform.CustomTitleBar, canSelfUpdate = _platform.CanSelfUpdate };
+            case "app.openTabs":
+                return _openTabs?.Load() ?? OpenTabs.None;
+            case "app.saveOpenTabs":
+                _openTabs?.Save(p.Deserialize<OpenTabs>(Json.Options) ?? OpenTabs.None);
+                return null;
             case "mcp.screenReply":
                 _screens.Reply(p);
                 return null;
