@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HOME, type PanelState, type Phase, type Section, type Tab, type Theme, type Toast } from './appState';
+import { HOME, panesOf, type PanelState, type Phase, type Section, type Tab, type Theme, type Toast } from './appState';
 import { api, isNative, onEvent } from './bridge';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { askConfirm, ConfirmHost } from './Confirm';
@@ -19,6 +19,7 @@ import { clearLastValues } from './snippetVars';
 import { SnippetsPage } from './SnippetsPage';
 import { SourceConflictDialog } from './SourceConflictDialog';
 import { SourcePage } from './SourcePage';
+import { RestoreTabs } from './RestoreTabs';
 import type { SplitPane } from './SplitView';
 import { TabBar, type TabMenu } from './TabBar';
 import { emptyServer, type Identity, type KeyInfo, type Server, type SourceInfo, type SourceStatus } from './types';
@@ -28,6 +29,7 @@ import { useAutoLock } from './useAutoLock';
 import { useHosts } from './useHosts';
 import { useImport } from './useImport';
 import { useMcpScreens } from './useMcpScreens';
+import { useSavedTabs } from './useSavedTabs';
 import { useShortcuts } from './useShortcuts';
 import { useTabDrag } from './useTabDrag';
 import { useTabs } from './useTabs';
@@ -55,6 +57,7 @@ export function App() {
   const [mcpRunning, setMcpRunning] = useState(false);
   // Shells of this PC can be opened like hosts, but they are not saved anywhere.
   const [shells, setShells] = useState<{ id: string; name: string }[]>([]);
+  const [shellsKnown, setShellsKnown] = useState(false);
   const shellHosts = useMemo<Server[]>(
     () => shells.map((sh) => ({ ...emptyServer(), id: `local:${sh.id}`, name: sh.name, host: sh.id, port: 0, protocol: 'local' })),
     [shells],
@@ -63,7 +66,11 @@ export function App() {
   const tabState = useTabs(byId, () => setPanel(null));
   const { tabs, setTabs, setStatuses, active, setActive, closeTab } = tabState;
   useEffect(() => {
-    void api.shellList().then(setShells).catch(() => undefined);
+    void api
+      .shellList()
+      .then(setShells)
+      .catch(() => undefined)
+      .finally(() => setShellsKnown(true));
   }, []);
   const groups = useMemo(() => [...new Set(servers.map((s) => s.group).filter(Boolean))].sort(), [servers]);
   const openServerIds = useMemo(() => new Set(tabs.map((t) => t.serverId)), [tabs]);
@@ -235,7 +242,24 @@ export function App() {
   }, [openPanel, activeWorkspace]);
 
   const togglePalette = useCallback(() => setPaletteOpen((o) => !o), []);
-  useShortcuts({ phase, tabs: tabState, duplicate, newHost, togglePalette });
+  const savedTabs = useSavedTabs(phase, tabState, byId, shellsKnown);
+  const reopenTabs = useCallback(() => {
+    if (!savedTabs.restore() && !tabState.reopenClosed()) toast('There is no closed tab to open again.');
+  }, [savedTabs, tabState, toast]);
+  const reconnectActive = useCallback(async () => {
+    const tab = tabs.find((t) => t.id === active);
+    if (!tab) return;
+    const all = panesOf(tab).map((p) => p.id);
+    const broken = all.filter((id) => tabState.statuses[id] !== 'connected');
+    if (
+      broken.length === 0 &&
+      !(await askConfirm('The connection is still open. Programs running in it are ended when you connect again.', { title: 'Reconnect', confirmLabel: 'Reconnect' }))
+    )
+      return;
+    if (tab.kind === 'split') tabState.reconnectPanes(tab.id, broken.length ? broken : all);
+    else tabState.reconnect(tab.id);
+  }, [tabs, active, tabState]);
+  useShortcuts({ phase, tabs: tabState, duplicate, newHost, togglePalette, reconnectActive, reopenTabs });
 
   useAutoLock(phase, lock);
 
@@ -294,6 +318,7 @@ export function App() {
     else if (a === 'settings') goTo('settings');
     else if (a === 'keys') goTo('keys');
     else if (a === 'cloud') goTo('cloud');
+    else if (a === 'reopen') reopenTabs();
     else void lock();
   }
 
@@ -506,6 +531,7 @@ export function App() {
         />
       )}
 
+      {active === HOME && savedTabs.offered.length > 0 && <RestoreTabs names={savedTabs.offered} onRestore={savedTabs.restore} onDismiss={savedTabs.dismiss} />}
       {toastsEl}
       {!isNative && <div className="devbadge">Browser mock (unencrypted)</div>}
     </div>

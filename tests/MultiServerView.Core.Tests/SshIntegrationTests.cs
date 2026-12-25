@@ -115,4 +115,40 @@ public class SshIntegrationTests
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotEqual("not-closed", closedReason);
     }
+
+    /// <summary>The terminal reconnects by itself only when the connection was lost, so the two ends must be told apart.</summary>
+    [SshTheory]
+    [InlineData("exit\n", false)]
+    [InlineData("kill -9 $PPID\n", true)]
+    [InlineData("kill -TERM $PPID\n", true)]
+    public async Task A_lost_connection_has_a_reason_and_a_normal_end_has_none(string command, bool lost)
+    {
+        using var s = new SshTerminalSession(Server(), null, Accept());
+        var closed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously); // Dispose must not run inside the event
+        s.Closed += r => closed.TrySetResult(r);
+        await s.ConnectAsync(80, 24);
+        s.Write(Encoding.UTF8.GetBytes(command));
+        var reason = await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(lost, reason != null);
+    }
+
+    [SshFact]
+    public async Task Input_written_at_the_same_time_arrives_exactly_once()
+    {
+        using var s = new SshTerminalSession(Server(), null, Accept());
+        var output = new StringBuilder();
+        s.Data += d => { lock (output) output.Append(Encoding.UTF8.GetString(d)); };
+        await s.ConnectAsync(80, 24);
+        s.Write(Encoding.UTF8.GetBytes("stty -echo; wc -c\n"));
+        await Task.Delay(500);
+        var line = Encoding.UTF8.GetBytes("x\n");
+        await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => Task.Run(() => s.Write(line))));
+        s.Write([4]);
+        for (var i = 0; i < 50; i++)
+        {
+            lock (output) if (output.ToString().Contains("400\r")) return;
+            await Task.Delay(100);
+        }
+        Assert.Fail(output.ToString());
+    }
 }

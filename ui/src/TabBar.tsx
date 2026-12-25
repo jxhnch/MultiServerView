@@ -49,7 +49,7 @@ export function TabBar({ tabs: { tabs, statuses, active, setActive, closeTab, cl
         <IconServer size={16} /> Hosts
       </button>
       {tabs.map((t) => {
-        const st = t.kind === 'split' ? splitStatus(t) : (statuses[t.id] ?? 'connecting');
+        const st = t.kind === 'split' ? splitStatus(t) : t.asleep ? 'closed' : (statuses[t.id] ?? 'connecting');
         if (t.kind === 'split') {
           return (
             <button
@@ -94,7 +94,7 @@ export function TabBar({ tabs: { tabs, statuses, active, setActive, closeTab, cl
             data-tab={t.id}
             data-flip={'t:' + t.id}
             onPointerDown={(e) => startTabDrag(e, t)}
-            title={`${s.name} – ${s.host}`}
+            title={`${s.name} – ${s.host}` + (t.asleep ? ' (connects when you open it)' : '')}
             onClick={() => setActive(t.id)}
             onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
             onContextMenu={(e) => {

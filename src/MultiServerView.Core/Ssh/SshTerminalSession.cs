@@ -93,14 +93,20 @@ public sealed class SshTerminalSession : ITerminalSession
         }
     }
 
+    private readonly object _writeGate = new();
+
     public void Write(byte[] data)
     {
         var shell = _shell;
         if (shell == null) return;
         try
         {
-            shell.Write(data, 0, data.Length);
-            shell.Flush();
+            // the window and the AI tools can write at the same time, and the stream sends its buffer twice then
+            lock (_writeGate)
+            {
+                shell.Write(data, 0, data.Length);
+                shell.Flush();
+            }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or SshException or IOException)
         {

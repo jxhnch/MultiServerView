@@ -8,10 +8,20 @@ export function useTabs(byId: Map<string, Server>, onSplit: () => void) {
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({});
   const [active, setActive] = useState<string>(HOME);
 
+  /** Tabs closed in this run, the latest last. */
+  const closed = useRef<{ tab: Tab; index: number }[]>([]);
+  const rememberClosed = useCallback(
+    (gone: Tab[]) => {
+      closed.current = [...closed.current, ...gone.map((tab) => ({ tab, index: tabs.indexOf(tab) }))].slice(-20);
+    },
+    [tabs],
+  );
+
   const closeTab = useCallback(
     (id: string) => {
       const i = tabs.findIndex((t) => t.id === id);
       const next = tabs.filter((t) => t.id !== id);
+      rememberClosed(tabs.filter((t) => t.id === id));
       setTabs(next);
       setStatuses((prev) => {
         const { [id]: _gone, ...rest } = prev;
@@ -19,8 +29,27 @@ export function useTabs(byId: Map<string, Server>, onSplit: () => void) {
       });
       if (active === id) setActive(next[Math.min(i, next.length - 1)]?.id ?? HOME);
     },
-    [tabs, active],
+    [tabs, active, rememberClosed],
   );
+
+  /** Opens the tab again that was closed last. False if there is none. */
+  const reopenClosed = useCallback(() => {
+    for (let last = closed.current.pop(); last; last = closed.current.pop()) {
+      const { tab, index } = last;
+      const panes = tab.panes?.filter((p) => byId.has(p.serverId)).map((p) => ({ id: crypto.randomUUID(), serverId: p.serverId, reconnectKey: 0 }));
+      if (tab.kind === 'split' ? !panes?.length : !byId.has(tab.serverId)) continue;
+      const again: Tab = { id: crypto.randomUUID(), serverId: panes?.[0]?.serverId ?? tab.serverId, kind: tab.kind, panes, reconnectKey: 0 };
+      setTabs((prev) => [...prev.slice(0, index), again, ...prev.slice(index)]);
+      setActive(again.id);
+      return true;
+    }
+    return false;
+  }, [byId]);
+
+  // A tab that was opened again after a restart connects when it is shown for the first time.
+  useEffect(() => {
+    setTabs((prev) => (prev.some((t) => t.id === active && t.asleep) ? prev.map((t) => (t.id === active ? { ...t, asleep: false } : t)) : prev));
+  }, [active, tabs]);
 
   const reconnect = useCallback(
     (id: string) => setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, reconnectKey: t.reconnectKey + 1 } : t))),
@@ -30,11 +59,19 @@ export function useTabs(byId: Map<string, Server>, onSplit: () => void) {
   const closeTabs = useCallback(
     (keep: (t: Tab, index: number) => boolean, from: string) => {
       const next = tabs.filter(keep);
+      rememberClosed(tabs.filter((t) => !next.includes(t)));
       setTabs(next);
       setStatuses((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => next.some((t) => t.id === k))));
       if (!next.some((t) => t.id === active)) setActive(next.some((t) => t.id === from) ? from : (next[next.length - 1]?.id ?? HOME));
     },
-    [tabs, active],
+    [tabs, active, rememberClosed],
+  );
+
+  /** Connects the given terminals of a split view again. */
+  const reconnectPanes = useCallback(
+    (id: string, panes: string[]) =>
+      setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, panes: t.panes?.map((p) => (panes.includes(p.id) ? { ...p, reconnectKey: p.reconnectKey + 1 } : p)) } : t))),
+    [],
   );
 
   const cycle = useCallback(
@@ -144,7 +181,7 @@ export function useTabs(byId: Map<string, Server>, onSplit: () => void) {
 
   const setStatus = useCallback((id: string, s: SessionStatus) => setStatuses((prev) => (prev[id] === s ? prev : { ...prev, [id]: s })), []);
 
-  return { tabs, setTabs, statuses, setStatuses, active, setActive, closeTab, closeTabs, reconnect, cycle, moveTab, shiftTab, setStatus, isTerminalTab, splitPartner, mergeIntoSplit, popOut, tabName, splitStatus };
+  return { tabs, setTabs, statuses, setStatuses, active, setActive, closeTab, closeTabs, reopenClosed, reconnect, reconnectPanes, cycle, moveTab, shiftTab, setStatus, isTerminalTab, splitPartner, mergeIntoSplit, popOut, tabName, splitStatus };
 }
 
 export type Tabs = ReturnType<typeof useTabs>;

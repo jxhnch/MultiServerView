@@ -41,9 +41,11 @@ public sealed partial class Bridge : IDisposable
     private readonly ScreenHub _screens;
     private (UpdateInfo Info, DateTimeOffset At)? _cachedUpdate;
     private readonly InstalledVersion? _installedVersion;
+    private readonly OpenTabsStore? _openTabs;
 
-    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform, InstalledVersion? installedVersion = null)
+    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform, InstalledVersion? installedVersion = null, OpenTabsStore? openTabs = null)
     {
+        _openTabs = openTabs;
         _installedVersion = installedVersion;
         _platform = platform;
         _vault = vault;

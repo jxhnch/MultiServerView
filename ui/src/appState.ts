@@ -27,6 +27,8 @@ export interface Tab {
   /** Split view: typing goes to all panes. */
   broadcast?: boolean;
   reconnectKey: number;
+  /** Opened again after a restart, but not shown yet: it connects when it is shown for the first time. */
+  asleep?: boolean;
 }
 export interface Toast {
   id: number;

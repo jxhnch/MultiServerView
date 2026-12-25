@@ -11,13 +11,16 @@ interface Options {
   duplicate: (id: string) => void;
   newHost: () => void;
   togglePalette: () => void;
+  reconnectActive: () => void;
+  reopenTabs: () => void;
 }
 
-export function useShortcuts({ phase, tabs: { tabs, active, setActive, cycle, closeTab, shiftTab }, duplicate, newHost, togglePalette }: Options) {
+export function useShortcuts({ phase, tabs: { tabs, active, setActive, cycle, closeTab, shiftTab }, duplicate, newHost, togglePalette, reconnectActive, reopenTabs }: Options) {
   // Inside a terminal, plain Ctrl combinations belong to the shell (Ctrl+K, Ctrl+W, ...). Therefore:
   //   Ctrl+K  (not in a terminal)  /  Ctrl+Shift+K (everywhere)  -> quick connect
   //   Ctrl+Tab, Ctrl+Shift+Tab  -> switch tab          Ctrl+1…9 -> tab directly
   //   Ctrl+Shift+W / N / D      -> close tab / new host / duplicate session
+  //   Ctrl+Shift+R / T          -> reconnect / open closed tabs again (Ctrl+Shift+F, find: TerminalView)
   useEffect(() => {
     if (phase !== 'ready') return;
     function onKey(e: KeyboardEvent) {
@@ -35,7 +38,10 @@ export function useShortcuts({ phase, tabs: { tabs, active, setActive, cycle, cl
         } else if (key === 'n' && !e.shiftKey) newHost();
         else if (key === 'd' && !e.shiftKey) {
           if (active !== HOME) duplicate(active);
-        } else if (/^[1-9]$/.test(e.key) && !e.shiftKey) {
+        } else if (key === 'r' && !e.shiftKey) {
+          if (!e.repeat) reconnectActive();
+        } else if (key === 't' && e.shiftKey) reopenTabs();
+        else if (/^[1-9]$/.test(e.key) && !e.shiftKey) {
           const n = Number(e.key);
           setActive(n === 1 ? HOME : (tabs[n - 2]?.id ?? active));
         } else if (e.shiftKey && (code === 'BracketLeft' || code === 'BracketRight')) cycle(code === 'BracketLeft' ? -1 : 1);
@@ -61,7 +67,10 @@ export function useShortcuts({ phase, tabs: { tabs, active, setActive, cycle, cl
       } else if (key === 'n' && e.shiftKey) newHost();
       else if (key === 'd' && e.shiftKey) {
         if (active !== HOME) duplicate(active);
-      } else handled = false;
+      } else if (key === 'r' && e.shiftKey) {
+        if (!e.repeat) reconnectActive();
+      } else if (key === 't' && e.shiftKey) reopenTabs();
+      else handled = false;
 
       if (handled) {
         e.preventDefault();
@@ -70,5 +79,5 @@ export function useShortcuts({ phase, tabs: { tabs, active, setActive, cycle, cl
     }
     window.addEventListener('keydown', onKey, true); // capture: before xterm
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [phase, tabs, active, cycle, closeTab, duplicate, newHost, shiftTab, togglePalette, setActive]);
+  }, [phase, tabs, active, cycle, closeTab, duplicate, newHost, shiftTab, togglePalette, reconnectActive, reopenTabs, setActive]);
 }

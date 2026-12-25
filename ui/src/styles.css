@@ -3098,3 +3098,53 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
   font-size: 13px;
   pointer-events: none;
 }
+
+/* Search in a terminal: below the toolbar, at the top in a split view (no toolbar there) */
+.term-find {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+  padding: 5px 6px;
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--text, #111);
+  border: 1px solid var(--line, #ccc);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+.session.bare .term-find { top: 8px; right: 8px; }
+.term-find input { flex: 1 1 200px; width: 200px; min-width: 60px; padding: 5px 8px; }
+.term-find button { flex: none; min-width: 28px; justify-content: center; padding: 5px 7px; border-color: transparent; background: transparent; }
+.term-find button:hover:not(:disabled) { background: var(--hover, rgba(127, 127, 127, 0.16)); }
+.term-find button.on { color: var(--accent); border-color: var(--accent); }
+.term-find-count { flex: none; min-width: 62px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.term-find-count.none { color: var(--danger, #d6455d); }
+
+/* Offer to open the tabs of the last time */
+.restore-tabs {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 10px 12px 10px 16px;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--text, #111);
+  border: 1px solid var(--line, #ccc);
+  box-shadow: var(--pop-shadow);
+  font-size: 13.5px;
+}
+.restore-text { display: flex; flex-direction: column; min-width: 0; }
+.restore-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.restore-tabs button { flex: none; }
+.restore-tabs button.primary kbd { margin-left: 4px; background: rgba(255, 255, 255, 0.2); border-color: transparent; color: inherit; }

@@ -4,11 +4,11 @@ import { canvasToPng, parseKeys, pointerEvent, registerScreen, sleep, wheelEvent
 import { HostUnreachable } from './HostCheck';
 import { installRemoteKeys, keyboardLayoutId, sendSpecialKey, typeText } from './rdpInput';
 import { useRdpToolbar } from './RdpToolbar';
+import { RETRY_SECONDS } from './reconnect';
 import { SessionFrame } from './SessionFrame';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
 import type { Server, SessionStatus } from './types';
 
-const RETRY_SECONDS = [1, 2, 3, 5, 8, 12, 20, 30];
 const NO_RETRY = /^(Authentication failed|Access denied|This host has no saved password)/;
 
 /** How big the remote desktop is made: the window size, scaled by the quality setting (Retina = real pixels). */

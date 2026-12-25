@@ -76,7 +76,10 @@ export function SessionFrame({
   onEdit,
   children,
   bare = false,
+  quiet = false,
 }: {
+  /** Connecting again by itself: what is on screen stays readable. */
+  quiet?: boolean;
   /** Only the content (a pane of the split view). The elements stay the same, so nothing inside is rebuilt. */
   bare?: boolean;
   server: Server;
@@ -91,7 +94,7 @@ export function SessionFrame({
   const buttons = (
     <>
       {extraActions}
-      <button title="Reconnect" onClick={onReconnect}>
+      <button title={`Reconnect (${shortcut('Ctrl+Shift+R', '⌘R')})`} onClick={onReconnect}>
         <IconRefresh size={15} />
       </button>
       <button title={`Second session to the same host (${shortcut('Ctrl+Shift+D', '⌘D')})`} onClick={onDuplicate}>
@@ -122,7 +125,7 @@ export function SessionFrame({
       <div className="session-body">
         {variant === 'float' && !bare && <div className="float-tools">{buttons}</div>}
         {children}
-        {status === 'connecting' && !bare && <ConnectingOverlay server={server} />}
+        {status === 'connecting' && !bare && !quiet && <ConnectingOverlay server={server} />}
       </div>
     </div>
   );
