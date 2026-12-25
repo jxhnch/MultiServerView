@@ -7,8 +7,6 @@ namespace MultiServerView.Core.Tests;
 /// <summary>Server-to-server copy against a real local sshd (see SshIntegrationTests). Both sides use that one server.</summary>
 public class SftpServerCopyIntegrationTests
 {
-    private static bool Enabled => Environment.GetEnvironmentVariable("MSV_SSH_TEST_DIR") != null;
-
     private static async Task<SftpSession> Connect()
     {
         var session = new SftpSession(new ServerEntry { Name = "local", Host = "127.0.0.1", Port = 2222, Username = "msvtest", Password = Environment.GetEnvironmentVariable("MSV_SSH_TEST_PASSWORD") ?? "testpw-123" }, null,
@@ -17,10 +15,9 @@ public class SftpServerCopyIntegrationTests
         return session;
     }
 
-    [Fact]
+    [SshFact]
     public async Task Folders_are_copied_with_content_and_existing_files_are_replaced()
     {
-        if (!Enabled) return;
         using var from = await Connect();
         using var to = await Connect();
         var root = "/tmp/msv-copy-" + Guid.NewGuid().ToString("N");
@@ -45,10 +42,9 @@ public class SftpServerCopyIntegrationTests
         await from.DeleteAsync(root);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Links_are_counted_and_an_interrupted_write_keeps_the_old_file()
     {
-        if (!Enabled) return;
         using var from = await Connect();
         using var to = await Connect();
         var root = "/tmp/msv-copy-" + Guid.NewGuid().ToString("N");
@@ -84,10 +80,9 @@ public class SftpServerCopyIntegrationTests
         await from.DeleteAsync(root);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Copying_onto_or_into_itself_is_refused()
     {
-        if (!Enabled) return;
         using var from = await Connect();
         using var to = await Connect();
         var root = "/tmp/msv-copy-" + Guid.NewGuid().ToString("N");

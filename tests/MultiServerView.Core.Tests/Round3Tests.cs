@@ -228,10 +228,9 @@ public class JumpIntegrationTests
     };
     private static Func<string, int, string, HostKeyTrust> Accept() => (_, _, _) => HostKeyTrust.NewlyTrusted;
 
-    [Fact]
+    [SshFact]
     public async Task Terminal_and_sftp_work_through_a_jump_host_chain()
     {
-        if (Dir == null) return;
         // target -> jump2 -> jump1 -> (target host): two hops in a row
         var j1 = Sshd("j1");
         var j2 = Sshd("j2", jump: "j1");
@@ -254,10 +253,9 @@ public class JumpIntegrationTests
         Assert.NotEmpty((await sftp.ListAsync(home)).Path);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Wrong_jump_credentials_name_the_jump_host()
     {
-        if (Dir == null) return;
         var jump = Sshd("jumpy", password: "wrong");
         var target = Sshd("target", jump: "jumpy");
         using var term = new SshTerminalSession(target, null, Accept(), id => id == "jumpy" ? (jump, null) : null);
@@ -267,10 +265,9 @@ public class JumpIntegrationTests
         Assert.Contains("Authentication failed", ex.Message);
     }
 
-    [Fact]
+    [SshFact]
     public async Task Port_forward_works_through_a_jump_host()
     {
-        if (Dir == null) return;
         var jump = Sshd("jumpy");
         var target = Sshd("target", jump: "jumpy");
         var free = new TcpListener(IPAddress.Loopback, 0);
