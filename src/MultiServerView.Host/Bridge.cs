@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MultiServerView.Core;
 using MultiServerView.Core.Mcp;
 using MultiServerView.Core.Update;
@@ -45,7 +46,6 @@ public sealed class Bridge : IDisposable
     private readonly PortForwardManager _forwards = new();
     private readonly WebSocketTcpProxy _vncProxy = new();
     private readonly WebProxyHub _web;
-    private readonly ConcurrentDictionary<string, string> _webExternal = new();
     private readonly McpService _mcp;
     private readonly List<Action<object>> _eventTaps = new();
     private readonly ScreenHub _screens;
@@ -88,7 +88,7 @@ public sealed class Bridge : IDisposable
             () => _mcp!.AllowsLocalFiles, (key, title, message) => _confirm.AskAsync(key, title, message, "Allow"));
         _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
         _mcp.Apply(settings.Current);
-        CleanupStaleEditFolders();
+        PrivateTemp.Clean("edit", TimeSpan.FromDays(7));
     }
 
     /// <summary>Resolves jump hosts (including credentials from identities and keys) for connection chains.</summary>
@@ -212,11 +212,7 @@ public sealed class Bridge : IDisposable
             case "vault.unlock":
             {
                 // First look at the source: a newer vault from another device is taken over before it is opened.
-                if (_source.Settings.IsConfigured)
-                {
-                    try { await _auto.RefreshNowAsync(); }
-                    catch (Exception) { /* no connection: the copy on this PC is opened and saved later */ }
-                }
+                if (_source.Settings.IsConfigured) await _auto.RefreshBeforeUnlockAsync(TimeSpan.FromSeconds(3));
                 _vault.Unlock(Str(p, "password"));
                 _ = _auto.RefreshNowAsync().ContinueWith(_ => { }); // saves waiting changes / reports a conflict
                 return null;
@@ -237,13 +233,21 @@ public sealed class Bridge : IDisposable
 
             // ---------------------------------------------------------- Server
             case "servers.list":
-                return _vault.List();
+                return _vault.List().Select(ServerDto).ToList();
+            case "servers.password":
+                return new { password = (_vault.Find(Str(p, "id")) ?? throw new KeyNotFoundException("Server not found.")).Password };
             case "servers.save":
             {
-                var saved = _vault.Upsert(p.Deserialize<ServerEntry>(Json.Options)
-                                          ?? throw new ArgumentException("Invalid server."));
+                var entry = p.Deserialize<ServerEntry>(Json.Options) ?? throw new ArgumentException("Invalid server.");
+                // the interface does not know saved passwords: without the field the stored one stays (or that of the copied host)
+                if (!p.TryGetProperty("password", out var given) || given.ValueKind != JsonValueKind.String)
+                {
+                    var source = Opt(p, "copyPasswordFrom") is { Length: > 0 } copied ? copied : entry.Id;
+                    entry.Password = _vault.Find(source)?.Password ?? "";
+                }
+                var saved = _vault.Upsert(entry);
                 _mcp.InvalidateConnections();
-                return saved;
+                return ServerDto(saved);
             }
             case "servers.delete":
                 _vault.Delete(Str(p, "id"));
@@ -294,7 +298,7 @@ public sealed class Bridge : IDisposable
                 return removed;
             }
             case "servers.touch":
-                return _vault.Touch(Str(p, "id"));
+                return ServerDto(_vault.Touch(Str(p, "id")));
             case "serial.ports":
                 return SerialTerminalSession.PortNames();
             case "hosts.detectOs":
@@ -511,8 +515,7 @@ public sealed class Bridge : IDisposable
                         return new { native = true, url = page.Url, correction };
                     }
                     // behind a jump host the tunnel's local port replaces the real port
-                    var (frameUrl, externalUrl) = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
-                    _webExternal[sessionId] = externalUrl;
+                    var (frameUrl, _) = _web.Open(sessionId, target, effective == server ? target.Host : effective.Host, effective == server ? target.Port : effective.Port, server.Username, server.Password);
                     _history.End(hid, true);
                     return new { native = false, url = frameUrl, correction };
                 }
@@ -545,7 +548,6 @@ public sealed class Bridge : IDisposable
                 _webOpening.TryRemove(Str(p, "sessionId"), out _);
                 _platform.Browser?.Close(Str(p, "sessionId"));
                 _web.Close(Str(p, "sessionId"));
-                _webExternal.TryRemove(Str(p, "sessionId"), out _);
                 CloseTunnel(Str(p, "sessionId"));
                 return null;
 
@@ -605,8 +607,23 @@ public sealed class Bridge : IDisposable
                 }
             }
             case "rdp.layout":
-                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"));
+            {
+                var hasCutout = p.TryGetProperty("cutout", out var cutout) && cutout.ValueKind == JsonValueKind.Object;
+                _rdp.Layout(Str(p, "sessionId"), Bounds(p), Bool(p, "visible"), hasCutout ? Bounds(cutout) : default, hasCutout ? Math.Clamp(Int(cutout, "radius", 0), 0, 100) : 0);
                 return null;
+            }
+            case "rdp.fullscreen":
+                _rdp.FullScreen(Str(p, "sessionId"));
+                return null;
+            case "rdp.keys":
+                _rdp.SendKeys(Str(p, "sessionId"), Str(p, "combo"));
+                return null;
+            case "rdp.type":
+            {
+                var text = Str(p, "text");
+                if (text.Length > RdpKeys.MaxTextLength) throw new InvalidOperationException($"The clipboard has more than {RdpKeys.MaxTextLength} characters. That is too much to type.");
+                return new { skipped = await _rdp.TypeTextAsync(Str(p, "sessionId"), text) };
+            }
             case "rdp.close":
                 _rdp.Close(Str(p, "sessionId"));
                 CloseTunnel(Str(p, "sessionId"));
@@ -899,7 +916,8 @@ public sealed class Bridge : IDisposable
                 var paths = Strings(p, "paths");
                 var drag = _platform.StartFileDragAsync(() =>
                 {
-                    var dir = DragFolder();
+                    PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
+                    var dir = PrivateTemp.NewFolder("drag");
                     Task.Run(async () =>
                     {
                         foreach (var path in paths) await session.DownloadAsync(path, dir, _ => { }, CancellationToken.None);
@@ -1104,10 +1122,10 @@ public sealed class Bridge : IDisposable
                 // Power state of all hosts that were imported from Proxmox or VMware: host id -> running | stopped | paused | unknown
                 var states = new Dictionary<string, string>();
                 var all = _vault.List();
-                foreach (var group in all.Where(h => VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out _, out _)).GroupBy(h => h.ProxmoxRef.Split(':')[0]))
+                var asked = all.Where(h => VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out _, out _)).GroupBy(h => h.ProxmoxRef.Split(':')[0]).Select(async group =>
                 {
                     var connection = _vault.FindProxmox(group.Key);
-                    if (connection == null) continue;
+                    if (connection == null) return (group, found: false, vms: null);
                     IReadOnlyList<ProxmoxVm>? vms = null;
                     try
                     {
@@ -1116,6 +1134,10 @@ public sealed class Bridge : IDisposable
                         vms = await client.ListVmsAsync(cts.Token);
                     }
                     catch (Exception ex) when (ex is ProxmoxException or OperationCanceledException or HttpRequestException) { /* not reachable: unknown */ }
+                    return (group, found: true, vms);
+                }).ToList();
+                foreach (var (group, _, vms) in (await Task.WhenAll(asked)).Where(x => x.found))
+                {
                     foreach (var h in group)
                     {
                         var vm = vms != null && VmPower.TryParseProxmoxRef(h.ProxmoxRef, out _, out var vmNode, out var vmId)
@@ -1378,86 +1400,6 @@ public sealed class Bridge : IDisposable
         foreach (var id in _ssh.Keys.ToList()) CloseSsh(id);
     }
 
-    /// <summary>Bundles many small SSH outputs into a few messages (every ~6 ms) so the UI is not overwhelmed.</summary>
-    private sealed class SshPump : IDisposable
-    {
-        private readonly Action<byte[]> _send;
-        private readonly MemoryStream _buffer = new();
-        private readonly object _gate = new();
-        private bool _scheduled;
-        private bool _disposed;
-
-        public ITerminalSession Session { get; }
-
-        /// <summary>Name of the host or shell (for the file name of a recording).</summary>
-        public string Name { get; set; } = "session";
-
-        private TerminalRecorder? _recorder;
-
-        public string StartRecording(string folder, string name)
-        {
-            lock (_gate)
-            {
-                if (_disposed) throw new InvalidOperationException("The terminal is closed.");
-                if (_recorder != null) return _recorder.FilePath;
-                _recorder = TerminalRecorder.Start(folder, name, DateTime.Now);
-                return _recorder.FilePath;
-            }
-        }
-
-        /// <summary>Stops the recording; returns the path of the finished file (or null).</summary>
-        public string? StopRecording()
-        {
-            TerminalRecorder? rec;
-            lock (_gate)
-            {
-                rec = _recorder;
-                _recorder = null;
-            }
-            rec?.Dispose();
-            return rec?.FilePath;
-        }
-
-        public SshPump(ITerminalSession session, Action<byte[]> send)
-        {
-            Session = session;
-            _send = send;
-            session.Data += OnData;
-        }
-
-        private void OnData(byte[] data)
-        {
-            lock (_gate)
-            {
-                if (_disposed) return;
-                _recorder?.Write(data);
-                _buffer.Write(data, 0, data.Length);
-                if (_scheduled) return;
-                _scheduled = true;
-            }
-            _ = Task.Delay(6).ContinueWith(_ => Flush());
-        }
-
-        public void Flush()
-        {
-            byte[] chunk;
-            lock (_gate)
-            {
-                chunk = _buffer.ToArray();
-                _buffer.SetLength(0);
-                _scheduled = false;
-            }
-            if (chunk.Length > 0) _send(chunk);
-        }
-
-        public void Dispose()
-        {
-            lock (_gate) _disposed = true;
-            StopRecording();
-            Session.Dispose();
-        }
-    }
-
     // ================================================================== Helpers
 
     /// <summary>Takes over imported hosts, skips duplicates (same name, host, port, protocol) and redirects jump host references.</summary>
@@ -1570,89 +1512,8 @@ public sealed class Bridge : IDisposable
 
     // ---------------------------------------------------------------- Edit remote files with a local program (like WinSCP)
 
-    private sealed class ExternalEdit : IDisposable
-    {
-        public required FileSystemWatcher Watcher { get; init; }
-        public required string Dir { get; init; }
-        public CancellationTokenSource? Pending;
-
-        public void Dispose()
-        {
-            Watcher.Dispose();
-            Pending?.Cancel();
-            try { Directory.Delete(Dir, true); } catch (Exception) { /* the editor may still hold the file */ }
-        }
-    }
-
     private readonly ConcurrentDictionary<string, List<ExternalEdit>> _external = new();
-
-    private static string PrivateTempRoot()
-    {
-        string root;
-        if (OperatingSystem.IsWindows())
-        {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiServerView", "tmp");
-        }
-        else
-        {
-            var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-            root = !string.IsNullOrWhiteSpace(runtime) && Directory.Exists(runtime)
-                ? Path.Combine(runtime, "MultiServerView")
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "MultiServerView", "tmp");
-        }
-        EnsurePrivateDir(root);
-        return root;
-    }
-
-    private static void EnsurePrivateDir(string dir)
-    {
-        Directory.CreateDirectory(dir);
-        if (!OperatingSystem.IsWindows())
-            try { File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
-            catch (IOException) { /* best effort */ }
-    }
-
-    private static void CleanupDragFolders()
-    {
-        try
-        {
-            var root = Path.Combine(PrivateTempRoot(), "drag");
-            if (Directory.Exists(root))
-                foreach (var old in Directory.EnumerateDirectories(root))
-                    try { Directory.Delete(old, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* still in use */ }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort */ }
-    }
-
-    private static void CleanupStaleEditFolders()
-    {
-        try
-        {
-            var root = Path.Combine(PrivateTempRoot(), "edit");
-            if (!Directory.Exists(root)) return;
-            foreach (var old in Directory.EnumerateDirectories(root))
-                if (Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddDays(-1))
-                    try { Directory.Delete(old, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
-
-    /// <summary>A new, empty private temporary folder for files dragged out of the window; folders of earlier drags older than a day are removed.</summary>
-    private static string DragFolder()
-    {
-        var root = Path.Combine(PrivateTempRoot(), "drag");
-        EnsurePrivateDir(root);
-        try
-        {
-            foreach (var old in Directory.EnumerateDirectories(root))
-                if (Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddDays(-1))
-                    try { Directory.Delete(old, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* still in use */ }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* cleaning up is optional */ }
-        var dir = Path.Combine(root, Guid.NewGuid().ToString("N"));
-        EnsurePrivateDir(dir);
-        return dir;
-    }
+    private readonly ConcurrentDictionary<Task, bool> _closingEdits = new();
 
     /// <summary>
     /// Downloads the file to a private temp folder, opens it with the program associated with it and uploads it again
@@ -1661,72 +1522,59 @@ public sealed class Bridge : IDisposable
     private async Task OpenExternalAsync(string sessionId, SftpSession session, string remotePath)
     {
         var name = remotePath.TrimEnd('/').Split('/').Last();
-        var editRoot = Path.Combine(PrivateTempRoot(), "edit");
-        EnsurePrivateDir(editRoot);
-        var dir = Path.Combine(editRoot, Guid.NewGuid().ToString("N"));
+        // the extension is checked on the normalized local name, so trailing dots or spaces cannot get around it
+        if (SftpSession.IsBlockedExternalExtension(Path.GetFileName(SftpSession.SafeLocalChildPath(Path.GetTempPath(), name))) || SftpSession.IsBlockedExternalExtension(name))
+            throw new InvalidOperationException($"For security reasons, \"{Path.GetExtension(name.TrimEnd('.', ' '))}\" files cannot be opened with a local program. Use the built-in editor or download the file instead.");
+        var dir = PrivateTemp.NewFolder("edit");
         var local = SftpSession.SafeLocalChildPath(dir, name);
-        // Check extension against the post-normalization local path so trailing dots/spaces cannot bypass the denylist.
-        if (SftpSession.IsBlockedExternalExtension(Path.GetFileName(local)) || SftpSession.IsBlockedExternalExtension(name))
-            throw new InvalidOperationException($"For security reasons, \"{Path.GetExtension(local)}\" files cannot be opened with a local program. Use the built-in editor or download the file instead.");
-        EnsurePrivateDir(dir);
         await session.DownloadAsync(remotePath, dir, _ => { }, CancellationToken.None);
         if (!File.Exists(local)) throw new InvalidOperationException("Only files can be opened with a local program.");
         var remoteDir = SftpSession.ParentOf(remotePath);
 
-        var edit = new ExternalEdit
-        {
-            Dir = dir,
-            Watcher = new FileSystemWatcher(dir) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName, EnableRaisingEvents = true }
-        };
-
-        void Changed(string changedName)
-        {
-            if (!changedName.Equals(name, StringComparison.OrdinalIgnoreCase)) return;
-            edit.Pending?.Cancel();
-            var cts = edit.Pending = new CancellationTokenSource();
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(800, cts.Token); // editors write in several steps
-                    for (var attempt = 0; ; attempt++)
-                    {
-                        try
-                        {
-                            await session.UploadAsync(local, remoteDir, _ => { }, CancellationToken.None);
-                            break;
-                        }
-                        catch (IOException) when (attempt < 5) { await Task.Delay(500, cts.Token); } // the editor still holds the file
-                    }
-                    _emit(new { @event = "sftp.externalSaved", sessionId, name, error = (string?)null });
-                }
-                catch (OperationCanceledException) { /* a newer save replaces this one */ }
-                catch (Exception ex)
-                {
-                    _emit(new { @event = "sftp.externalSaved", sessionId, name, error = Friendly(ex) });
-                }
-            });
-        }
-
-        edit.Watcher.Changed += (_, e) => Changed(e.Name ?? "");
-        edit.Watcher.Created += (_, e) => Changed(e.Name ?? "");
-        edit.Watcher.Renamed += (_, e) => Changed(e.Name ?? "");
-        _external.AddOrUpdate(sessionId, _ => new List<ExternalEdit> { edit }, (_, list) => { lock (list) list.Add(edit); return list; });
+        var edit = new ExternalEdit(local, file => session.UploadAsync(file, remoteDir, _ => { }, CancellationToken.None),
+            error => _emit(new { @event = "sftp.externalSaved", sessionId, name, error }));
+        var edits = _external.GetOrAdd(sessionId, _ => new List<ExternalEdit>());
+        lock (edits) edits.Add(edit);
 
         _platform.OpenFile(local);
     }
 
     private void CloseSftp(string sessionId)
     {
-        if (_external.TryRemove(sessionId, out var edits)) lock (edits) foreach (var e in edits) e.Dispose();
-        if (_sftp.TryRemove(sessionId, out var s)) s.Dispose();
+        _sftp.TryRemove(sessionId, out var session);
+        if (_external.TryRemove(sessionId, out var edits)) FinishEdits(edits, session);
+        else session?.Dispose();
         if (_historyIds.TryRemove(sessionId, out var hid)) _history.End(hid, true);
+    }
+
+    /// <summary>The connection stays open until the last saves are on the server.</summary>
+    private void FinishEdits(List<ExternalEdit> edits, SftpSession? session)
+    {
+        ExternalEdit[] open;
+        lock (edits) open = edits.ToArray();
+        var work = Task.Run(async () =>
+        {
+            foreach (var edit in open)
+                if (await edit.CloseAsync() is { } error)
+                    _emit(new { @event = "sftp.externalLost", name = edit.Name, folder = edit.Folder, error });
+            session?.Dispose();
+        });
+        _closingEdits[work] = true;
+        _ = work.ContinueWith(w => _closingEdits.TryRemove(w, out _), TaskScheduler.Default);
     }
 
     private static List<string> Strings(JsonElement p, string name) =>
         p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
             ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
             : throw new ArgumentException($"Missing parameter: {name}");
+
+    private static JsonObject ServerDto(ServerEntry s)
+    {
+        var dto = JsonSerializer.SerializeToNode(s, Json.Options)!.AsObject();
+        dto.Remove("password");
+        dto["hasPassword"] = s.Password.Length > 0;
+        return dto;
+    }
 
     private static object IdentityDto(IdentityEntry i) => new
     {
@@ -1939,7 +1787,6 @@ public sealed class Bridge : IDisposable
         _webOpening.Clear();
         _platform.Browser?.CloseAll();
         _web.CloseAll();
-        _webExternal.Clear();
         _rdp.CloseAll();
         _rdpWeb?.CloseAll();
         _vncProxy.CloseAll();
@@ -1947,7 +1794,7 @@ public sealed class Bridge : IDisposable
         _forwards.StopAll();
         _mcp.InvalidateConnections();
         _confirm.DenyAll();
-        CleanupDragFolders();
+        PrivateTemp.Clean("drag", TimeSpan.Zero);
     }
 
     /// <summary>The vault file was replaced (and is locked): close everything that used the old content.</summary>
@@ -1996,6 +1843,7 @@ public sealed class Bridge : IDisposable
         _mcp.Dispose();
         _forwards.Dispose();
         CloseAllVaultSessions();
+        Task.WaitAll(_closingEdits.Keys.ToArray(), TimeSpan.FromSeconds(10));
         _vncProxy.Dispose();
         _web.Dispose();
         _rdpWeb?.Dispose();

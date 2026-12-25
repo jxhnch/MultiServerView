@@ -46,6 +46,7 @@ export type HostEvent =
   | { event: 'ssh.info'; sessionId: string; message: string }
   /** A recording of the terminal started (path) or stopped (path null, saved = the finished file). */
   | { event: 'ssh.recording'; sessionId: string; path: string | null; saved: string | null }
+  | { event: 'rdp.fullscreen'; sessionId: string; active: boolean }
   | { event: 'rdp.status'; sessionId: string; state: 'connecting' | 'connected' | 'disconnected'; message: string }
   | { event: 'web.status'; sessionId: string; state: '' | 'connecting' | 'connected' | 'error'; message: string; url: string; canGoBack: boolean; canGoForward: boolean }
   | { event: 'source.status'; kind: string; state: 'local' | 'ready' | 'pending' | 'conflict' | 'error'; message: string; lastSaved?: string | null }
@@ -53,6 +54,7 @@ export type HostEvent =
   | { event: 'forward.status'; ruleId: string; running: boolean; error: string | null }
   | { event: 'sftp.progress'; sessionId: string; transferId: string; name: string; done: number; total: number; finished: boolean }
   | { event: 'sftp.externalSaved'; sessionId: string; name: string; error: string | null }
+  | { event: 'sftp.externalLost'; name: string; folder: string; error: string }
   | { event: 'window.state'; maximized: boolean }
   | { event: 'mcp.status'; running: boolean; error: string | null }
   | { event: 'mcp.activity' }
@@ -219,12 +221,13 @@ const persistMock = () => {
   }
 };
 
+const withoutPassword = ({ password, ...rest }: Server): Server => ({ ...rest, hasPassword: !!password });
+
 function demoServers(): Server[] {
   const mk = (s: Partial<Server> & Pick<Server, 'name' | 'host' | 'protocol'>): Server => ({
     id: crypto.randomUUID(),
     port: DEFAULT_PORT[s.protocol],
     username: '',
-    password: '',
     auth: 'password',
     keyId: '',
     identityId: '',
@@ -407,17 +410,21 @@ async function callMock(method: string, params: any): Promise<unknown> {
 
     case 'servers.list':
       need();
-      return mock.servers;
+      return mock.servers.map(withoutPassword);
+    case 'servers.password':
+      need();
+      return { password: mock.servers.find((x) => x.id === params.id)?.password ?? '' };
     case 'servers.save': {
       need();
-      const s = { ...(params as Server) };
+      const { copyPasswordFrom, ...given } = params as Server & { copyPasswordFrom?: string };
+      const s: Server = { ...given, password: given.password ?? mock.servers.find((x) => x.id === (copyPasswordFrom || given.id))?.password ?? '' };
       if (!s.id) s.id = crypto.randomUUID();
       if (!s.port) s.port = DEFAULT_PORT[s.protocol];
       const i = mock.servers.findIndex((x) => x.id === s.id);
       if (i >= 0) mock.servers[i] = s;
       else mock.servers.push(s);
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'servers.delete':
       need();
@@ -430,7 +437,7 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (!s) throw new Error('Server not found.');
       s.lastUsed = new Date().toISOString();
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'hosts.forget':
       return null;
@@ -602,6 +609,8 @@ async function callMock(method: string, params: any): Promise<unknown> {
     case 'rdp.close':
     case 'rdp.suspend':
       return null;
+    case 'rdp.external':
+      return onlyNative('The RDP client');
     case 'teamviewer.open':
       return onlyNative('TeamViewer');
     case 'vms.status':
@@ -1076,7 +1085,8 @@ export const api = {
   vaultLock: () => call<void>('vault.lock'),
 
   serversList: () => call<Server[]>('servers.list'),
-  serversSave: (s: Server) => call<Server>('servers.save', s),
+  serversSave: (s: Server, copyPasswordFrom?: string) => call<Server>('servers.save', { ...s, copyPasswordFrom }),
+  serversPassword: (id: string) => call<{ password: string }>('servers.password', { id }),
   serversDelete: (id: string) => call<void>('servers.delete', { id }),
   serversTouch: (id: string) => call<Server>('servers.touch', { id }),
   hostsForget: (id: string) => call<void>('hosts.forget', { id }),
@@ -1124,7 +1134,10 @@ export const api = {
   hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),
   tailscaleStart: () => call<{ state: string }>('tailscale.start'),
   rdpOpen: (sessionId: string, serverId: string, r: Rect) => call<void>('rdp.open', { sessionId, serverId, ...r }),
-  rdpLayout: (sessionId: string, r: Rect, visible: boolean) => call<void>('rdp.layout', { sessionId, ...r, visible }),
+  rdpLayout: (sessionId: string, r: Rect, visible: boolean, cutout: (Rect & { radius: number }) | null = null) => call<void>('rdp.layout', { sessionId, ...r, visible, cutout }),
+  rdpFullscreen: (sessionId: string) => call<void>('rdp.fullscreen', { sessionId }),
+  rdpKeys: (sessionId: string, combo: string) => call<void>('rdp.keys', { sessionId, combo }),
+  rdpType: (sessionId: string, text: string) => call<{ skipped: number }>('rdp.type', { sessionId, text }),
   rdpClose: (sessionId: string) => call<void>('rdp.close', { sessionId }),
   rdpSuspend: (suspended: boolean) => call<void>('rdp.suspend', { suspended }),
   rdpExternal: (serverId: string) => call<void>('rdp.external', { serverId }),

@@ -328,7 +328,7 @@ export function TerminalView({
     credRef.current = undefined;
 
     // Password host without a saved password: ask right away, like PuTTY.
-    if (!cred && server.protocol === 'ssh' && server.auth === 'password' && !server.password && !server.identityId) {
+    if (!cred && server.protocol === 'ssh' && server.auth === 'password' && !server.hasPassword && !server.identityId) {
       term.writeln('\x1b[2mNo password saved – please enter it.\x1b[0m');
       setStatus('error');
       setPrompt('missing');

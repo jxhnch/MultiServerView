@@ -87,6 +87,8 @@ It is the same vault and UI, with these differences:
 
 ## macOS
 
+Needs macOS 12 or newer (Microsoft supports the bundled .NET 10 on macOS 15 and newer).
+
 Download the `.dmg` (or `.zip`) for your Mac from the Releases page: **arm64** for Apple Silicon (M1 and newer), **x64** for Intel. Open the `.dmg` and drag *MultiServerView* into *Applications*.
 
 The app is only ad-hoc signed, not notarized by Apple (that needs a paid developer account). The first time, macOS says it cannot verify the app. Start it once, then open *System Settings, Privacy & Security*, scroll down and click **Open Anyway** (macOS 15 and newer; on older versions a right click on the app, then Open, works too). Or run once in the Terminal:
@@ -103,7 +105,7 @@ sudo ln -s /Applications/MultiServerView.app/Contents/MacOS/msv /usr/local/bin/m
 
 It is the same app as on Linux (the system web view WKWebView instead of WebKitGTK), with these differences:
 
-- RDP is drawn inside the app; the *Open in external RDP client* action uses the Microsoft "Windows App" if it is installed.
+- RDP is drawn inside the app; *Remote → Open in the RDP client of this computer* uses the Microsoft "Windows App" if it is installed.
 - Cmd shortcuts like other Mac apps (Cmd+K, Cmd+W, Cmd+1...9; switch off in Settings), and in an RDP screen Cmd works like Ctrl.
 - Local terminals use zsh or bash. Files are moved to the Finder trash.
 - Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.

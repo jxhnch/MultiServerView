@@ -111,14 +111,11 @@ internal sealed class LinuxPlatform : IHostPlatform
         if (Mac)
         {
             var query = "full%20address=s:" + Uri.EscapeDataString(target) + (server.Username.Length > 0 ? "&username=s:" + Uri.EscapeDataString(server.Username) : "");
-            try
-            {
-                Start("open", "rdp://" + query);
-            }
-            catch (InvalidOperationException)
-            {
+            var open = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+            open.ArgumentList.Add("rdp://" + query);
+            using var process = Process.Start(open)!;
+            if (process.WaitForExit(10_000) && process.ExitCode != 0)
                 throw new InvalidOperationException("No RDP client found. Install \"Windows App\" (Microsoft Remote Desktop) from the App Store.");
-            }
             return;
         }
         foreach (var exe in new[] { "xfreerdp3", "xfreerdp", "wlfreerdp" })

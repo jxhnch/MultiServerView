@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconCloud, IconKey, IconLock, IconPlus, IconSettings } from './Icons';
 import { HostTile } from './HostTile';
 import { filterServers } from './search';
+import { shortcut } from './shortcut';
 import type { Server } from './types';
 
 export type PaletteAction = 'new' | 'settings' | 'keys' | 'cloud' | 'lock';
@@ -15,7 +16,7 @@ interface Item {
 }
 
 const ACTIONS: Item[] = [
-  { key: 'a-new', action: 'new', label: 'Add new host', hint: 'Ctrl+Shift+N' },
+  { key: 'a-new', action: 'new', label: 'Add new host', hint: shortcut('Ctrl+Shift+N', '⌘N') },
   { key: 'a-settings', action: 'settings', label: 'Settings' },
   { key: 'a-keys', action: 'keys', label: 'Manage keys' },
   { key: 'a-cloud', action: 'cloud', label: 'Sync' },

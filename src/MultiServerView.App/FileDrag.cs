@@ -30,7 +30,7 @@ public sealed partial class MainForm
                 QueryContinueDrag += OnQuery;
                 try
                 {
-                    DoDragDrop(data, DragDropEffects.Copy);
+                    DoDragDrop(data.ForDrag(), DragDropEffects.Copy);
                 }
                 finally
                 {
@@ -74,12 +74,21 @@ internal sealed class LazyFileDrop : DataObject
         SetData(DataFormats.FileDrop, false, Array.Empty<string>());
     }
 
+    /// <summary>
+    /// Since .NET 9 Windows Forms reads a DataObject from its own store and skips an overridden GetData, so other programs
+    /// would get the empty list. Inside a second DataObject the override is used.
+    /// </summary>
+    public DataObject ForDrag() => new(this);
+
     public bool Delivered => _files is { Length: > 0 };
     public string? Error { get; private set; }
 
+#pragma warning disable CS0672, WFDEV005
     public override object? GetData(string format, bool autoConvert)
+#pragma warning restore CS0672
     {
         if (format != DataFormats.FileDrop) return base.GetData(format, autoConvert);
+#pragma warning restore WFDEV005
         if (_files != null) return _files;
         if (IsOver(_owner)) return Array.Empty<string>();
         Cursor.Current = Cursors.WaitCursor;

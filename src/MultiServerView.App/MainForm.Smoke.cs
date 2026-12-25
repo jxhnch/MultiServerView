@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
+using MultiServerView.App.Rdp;
 using MultiServerView.Core;
 using MultiServerView.Core.Ssh;
 using MultiServerView.Core.Sync;
@@ -17,6 +18,11 @@ public sealed partial class MainForm
     private bool _smokeStarted;
     private int _smokeId;
     private readonly List<(string Name, bool Ok, string Detail)> _checks = new();
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern nuint GlobalSize(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref System.Runtime.InteropServices.ComTypes.STGMEDIUM medium);
 
     private void Check(string name, bool ok, string detail = "")
     {
@@ -69,6 +75,101 @@ public sealed partial class MainForm
             bmp.Save(Path.Combine(_smokeDir!, name), System.Drawing.Imaging.ImageFormat.Png);
         }
         catch (Exception ex) { Check("Bildschirmfoto " + name, false, ex.Message); }
+    }
+
+    /// <summary>A real RDP sign-in (the runner itself): the "Remote" menu, typing, the cutout for the menu and full screen.</summary>
+    private async Task SmokeRdpAsync()
+    {
+        var swiss = LoadKeyboardLayout("00000807", 0x80);
+        string Typed(char c) => string.Join(" ", (KeyboardText.Keys(c, swiss) ?? Array.Empty<Core.Net.RdpKeyEvent>()).Where(e => !e.Up).Select(e => e.KeyData.ToString("X")));
+        Check("Typing with the Swiss layout: z, Z, @, + and the dead key ^", (Typed('z'), Typed('Z'), Typed('@'), Typed('+'), Typed('^')) == ("15", "2A 15", "138 3", "2A 2", "D 39"),
+            $"{Typed('z')} | {Typed('Z')} | {Typed('@')} | {Typed('+')} | {Typed('^')}");
+
+        var cfg = Environment.GetEnvironmentVariable("MSV_SMOKE_RDP");
+        if (string.IsNullOrWhiteSpace(cfg))
+        {
+            Check("RDP session tests skipped (no RDP server on the runner)", true);
+            return;
+        }
+        var parts = cfg.Split(':', 4);
+        const string status = "document.querySelector('.session-bar .pill.connected')";
+        async Task<bool> Until(Func<bool> done, int seconds)
+        {
+            for (var i = 0; i < seconds * 4 && !done(); i++) await Task.Delay(250);
+            return done();
+        }
+        Task Menu(string label) => Js($"(() => {{ [...document.querySelectorAll('.session-bar button')].find(b => b.textContent.includes('Remote')).click(); setTimeout(() => [...document.querySelectorAll('.ctx-item')].find(b => b.textContent.includes('{label}')).click(), 300); }})()");
+        bool FullScreenEvent(bool active) { lock (_tap) return _tap.Any(t => t.Contains("rdp.fullscreen") && t.Contains($"\"active\":{(active ? "true" : "false")}")); }
+
+        try
+        {
+            var saved = await Call("servers.save", new { name = "smoke-session", host = parts[0], port = int.Parse(parts[1]), protocol = "rdp", username = parts[2], password = parts[3] });
+            await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
+            Emit(new { @event = "vault.changed" });
+            Check("RDP session: host in the list", await WaitFor("[...document.querySelectorAll('.hcard')].some(e => e.textContent.includes('smoke-session'))", 20), saved.GetProperty("id").GetString()!);
+            await Js("[...document.querySelectorAll('.hcard')].find(e => e.textContent.includes('smoke-session')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+            var connected = await WaitFor(status, 60);
+            Check("RDP session: signed in", connected);
+            await Task.Delay(35000); // first sign-in: Windows creates the profile
+            ScreenShot("06-rdp-session.png");
+            if (!connected) return;
+
+            await Js("[...document.querySelectorAll('.session-bar button')].find(b => b.textContent.includes('Remote')).click()");
+            await Task.Delay(800);
+            ScreenShot("07-rdp-menu.png");
+            Check("RDP session: menu is open", await WaitFor("document.querySelector('.ctx-menu')", 3));
+            await Js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+
+            var proof = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "msv-rdp.txt");
+            File.Delete(proof);
+            await Menu("Run");
+            await Task.Delay(3000);
+            string id;
+            lock (_tap) id = JsonDocument.Parse(_tap.Last(t => t.Contains("rdp.status") && t.Contains("\"connected\""))).RootElement.GetProperty("sessionId").GetString()!;
+            var typed = await Call("rdp.type", new { sessionId = id, text = $"cmd /c echo Typed-OK>\"{proof}\"\n" });
+            Check("RDP session: Win+R from the menu and typed text arrive on the remote PC", await Until(() => File.Exists(proof), 15), $"skipped {typed.GetProperty("skipped").GetInt32()}");
+            Check("RDP session: the text is complete", File.Exists(proof) && File.ReadAllText(proof).Trim() == "Typed-OK", File.Exists(proof) ? File.ReadAllText(proof).Trim() : "no file");
+
+            await Menu("Ctrl + Alt + Del");
+            await Task.Delay(3000);
+            ScreenShot("08-rdp-ctrl-alt-del.png");
+            await Call("rdp.type", new { sessionId = id, text = "\t" });
+
+            await Js("document.querySelector('.session-bar button[aria-label=\"Full screen\"]').click()");
+            Check("RDP session: full screen on", await Until(() => FullScreenEvent(true), 8));
+            await Task.Delay(3000);
+            DesktopShot("09-rdp-fullscreen.png");
+            await Call("rdp.fullscreen", new { sessionId = id });
+            Check("RDP session: full screen off", await Until(() => FullScreenEvent(false), 8));
+            await Task.Delay(1500);
+            ScreenShot("10-rdp-after-fullscreen.png");
+            Check("RDP session: still connected after full screen", await WaitFor(status, 3));
+        }
+        catch (Exception ex)
+        {
+            Check("RDP session", false, ex.Message);
+        }
+        finally
+        {
+            await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('smoke-session'))?.querySelector('.x')?.click()");
+            await Js("[...document.querySelectorAll('.tab')].find(e => e.textContent.includes('Hosts')).click()");
+            await Task.Delay(1000);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "LoadKeyboardLayoutW")]
+    private static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+
+    private void DesktopShot(string name)
+    {
+        try
+        {
+            var bounds = Screen.FromControl(this).Bounds;
+            using var bmp = new Bitmap(bounds.Width, bounds.Height);
+            using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+            bmp.Save(Path.Combine(_smokeDir!, name), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        catch (Exception ex) { Check("Screenshot " + name, false, ex.Message); }
     }
 
     /// <summary>Turns the MCP server on, talks to it over real HTTP and turns it off again.</summary>
@@ -247,6 +348,31 @@ public sealed partial class MainForm
                 Check("OS detection: Windows server is recognized", OsDetector.Parse(raw ?? "") == "windows", "detected: '" + OsDetector.Parse(raw ?? "") + "'");
             }
 
+            // Dragging out: another program (Explorer) must get the files, not the empty announcement
+            using (var other = new Form())
+            {
+                _ = other.Handle;
+                var dragged = Path.Combine(_smokeDir!, "dragged.txt");
+                var asked = 0;
+                var drop = new LazyFileDrop(other, () => { asked++; return new[] { dragged }; });
+                var native = (System.Runtime.InteropServices.ComTypes.IDataObject)drop.ForDrag();
+                var hdrop = new System.Runtime.InteropServices.ComTypes.FORMATETC
+                {
+                    cfFormat = 15, // CF_HDROP
+                    dwAspect = System.Runtime.InteropServices.ComTypes.DVASPECT.DVASPECT_CONTENT,
+                    lindex = -1,
+                    tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_HGLOBAL
+                };
+                Check("Drag out: asking for the format does not download", native.QueryGetData(ref hdrop) == 0 && asked == 0);
+                native.GetData(ref hdrop, out var medium);
+                var bytes = new byte[(int)GlobalSize(medium.unionmember)];
+                var pointer = GlobalLock(medium.unionmember);
+                System.Runtime.InteropServices.Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                GlobalUnlock(medium.unionmember);
+                ReleaseStgMedium(ref medium);
+                Check("Drag out: other programs get the files", asked == 1 && System.Text.Encoding.Unicode.GetString(bytes).Contains("dragged.txt"), $"asked {asked}, {bytes.Length} bytes");
+            }
+
             // SFTP + local file system on Windows
             var home = (await Call("sftp.open", new { sessionId = "smoke-sftp-1", serverId = id })).GetProperty("home").GetString()!;
             Check("SFTP: connected", home.StartsWith('/'), "Home: " + home);
@@ -418,6 +544,9 @@ public sealed partial class MainForm
         Check("Save/read snippets", (await Call("snippets.list")).GetArrayLength() == 1);
         Check("Read history", (await Call("history.list")).ValueKind == JsonValueKind.Array);
 
+        // Before the next session: that one asks for a password in a dialog, which would keep the keyboard focus
+        await SmokeRdpAsync();
+
         // 8. RDP: create the native Windows control in a tab (no server needed - it is enough that it starts)
         await Js("[...document.querySelectorAll('.hcard')].find(e => e.textContent.includes('smoke-rdp')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         Check("RDP tab opened", await WaitFor("document.querySelector('.rdp-box')", 10));
@@ -498,7 +627,7 @@ public sealed partial class MainForm
             var logPath = CrashLog.FilePath();
             var before = File.Exists(logPath) ? File.ReadAllText(logPath).Length : 0;
             await Task.Delay(1500); // a few heartbeats first
-            Thread.Sleep(10500);    // the window thread does not answer for ten seconds
+            Thread.Sleep(12500);    // longer than the limit (8 s) plus the time between two checks (3 s)
             await Task.Delay(5000); // the watch thread writes "answers again"
             var added = File.Exists(logPath) ? File.ReadAllText(logPath)[before..] : "";
             Check("A window that stops answering is written to crash.log", added.Contains("has not answered for") && added.Contains("answers again"), added.Replace("\r", "").Replace("\n", " / "));

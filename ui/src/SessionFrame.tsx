@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { HostTile } from './HostTile';
 import { IconClose, IconDuplicate, IconEdit, IconMonitor, IconRefresh, IconTerminal } from './Icons';
+import { shortcut } from './shortcut';
 import type { Server, SessionStatus } from './types';
 
 /** Lets a session close its own tab (provided by the app around every session view). */
@@ -93,7 +94,7 @@ export function SessionFrame({
       <button title="Reconnect" onClick={onReconnect}>
         <IconRefresh size={15} />
       </button>
-      <button title="Second session to the same host (Ctrl+Shift+D)" onClick={onDuplicate}>
+      <button title={`Second session to the same host (${shortcut('Ctrl+Shift+D', '⌘D')})`} onClick={onDuplicate}>
         <IconDuplicate size={15} />
       </button>
       <button title="Host details" onClick={onEdit}>
