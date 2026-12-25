@@ -56,7 +56,7 @@ public sealed partial class Bridge
                 return saved;
             }
             case "app.info":
-                return new { platform = _platform.Name, customTitleBar = _platform.CustomTitleBar, canSelfUpdate = _platform.CanSelfUpdate };
+                return new { platform = _platform.Name, customTitleBar = _platform.CustomTitleBar, canSelfUpdate = _platform.CanSelfUpdate, dragFiles = _platform.CanDragFiles };
             case "app.openTabs":
                 return _openTabs?.Load() ?? OpenTabs.None;
             case "app.saveOpenTabs":

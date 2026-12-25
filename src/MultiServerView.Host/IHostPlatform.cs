@@ -91,11 +91,14 @@ public interface IHostPlatform
     /// <summary>The integrated browser of the platform, or null.</summary>
     IBrowserController? Browser => null;
 
-    /// <summary>
-    /// Starts a drag of the system (mouse button still down) with files that only exist once another program takes them:
-    /// <paramref name="materialize"/> downloads them and returns their local paths. null = the platform has no such drag.
-    /// </summary>
-    Task<FileDragResult>? StartFileDragAsync(Func<IReadOnlyList<string>> materialize) => null;
+    /// <summary>Files can be dragged between this window and other programs (Windows, macOS).</summary>
+    bool CanDragFiles => false;
+
+    /// <summary>Starts a drag of the system while the mouse button is still down. Finished when the button is released.</summary>
+    Task<FileDragResult> DragFilesAsync(FileDrag drag) => throw new NotSupportedException("Dragging files out of the window is not supported on this system.");
+
+    /// <summary>Paths of the files that were just dropped on the page (macOS; on Windows they come with the message of the page).</summary>
+    Task<IReadOnlyList<string>> DroppedFilesAsync() => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
     /// <summary>Downloads and starts the installer of a new version and closes the app.</summary>
     /// <summary>Which release file updates this installation (null: the Windows installer).</summary>
@@ -106,9 +109,3 @@ public interface IHostPlatform
 
     Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null);
 }
-
-/// <summary>
-/// How a drag of files out of the window ended: Delivered = a program took them; Error = the download failed; Inside = it
-/// was dropped on this window itself, at X/Y (CSS pixels of the page), so the page handles it as a normal transfer.
-/// </summary>
-public sealed record FileDragResult(bool Delivered, string? Error, bool Inside = false, double X = 0, double Y = 0);

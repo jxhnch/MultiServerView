@@ -43,6 +43,10 @@ export interface DragHandlers {
   onOver: (hit: Element | null, x: number, y: number, now: boolean) => boolean | void;
   onDrop: (hit: Element | null) => void;
   onCancel: () => void;
+  /** What follows the pointer instead of a copy of the element. */
+  ghost?: () => HTMLElement;
+  /** The pointer has left the window (or the window lost the focus). Return true to take the drag over from here. */
+  onLeave?: () => boolean;
   /** Where the lifted element flies to after the drop (or nowhere: it fades out). */
   landing: () => Element | null;
 }
@@ -84,11 +88,18 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
     const r = source.getBoundingClientRect();
     grab = { x: startX - r.left, y: startY - r.top };
     origin = { x: r.left, y: r.top };
-    ghost = source.cloneNode(true) as HTMLElement;
-    ghost.removeAttribute('data-flip');
-    ghost.removeAttribute('data-host');
+    if (handlers.ghost) {
+      ghost = handlers.ghost();
+      grab = { x: -12, y: -10 };
+      origin = { x: 0, y: 0 };
+      Object.assign(ghost.style, { left: '0', top: '0' });
+    } else {
+      ghost = source.cloneNode(true) as HTMLElement;
+      ghost.removeAttribute('data-flip');
+      ghost.removeAttribute('data-host');
+      Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    }
     ghost.classList.add('drag-ghost');
-    Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
     if ((handlers.count ?? 1) > 1) {
       const badge = document.createElement('span');
       badge.className = 'drag-count';
@@ -109,10 +120,10 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
 
   // near the top or bottom edge the list scrolls by itself
   const autoScroll = () => {
-    const box = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+    const box = scroller === document.scrollingElement ? { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
     const edge = 70;
     const speed = at.y < box.top + edge ? -Math.ceil((box.top + edge - at.y) / 6) : at.y > box.bottom - edge ? Math.ceil((at.y - (box.bottom - edge)) / 6) : 0;
-    if (speed && !under()?.closest('[data-zone]')) {
+    if (speed && at.x >= box.left && at.x <= box.right && !under()?.closest('[data-zone]')) {
       const before = scroller.scrollTop;
       scroller.scrollTop += speed;
       if (scroller.scrollTop !== before) look();
@@ -127,21 +138,28 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
       lift();
     }
     e.preventDefault();
+    if ((at.x < 0 || at.y < 0 || at.x >= window.innerWidth || at.y >= window.innerHeight) && handlers.onLeave?.()) return finish('taken');
     follow();
     look();
   };
 
-  const finish = (dropped: boolean) => {
+  const finish = (how: 'dropped' | 'cancelled' | 'taken') => {
+    const dropped = how === 'dropped';
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);
-    window.removeEventListener('blur', cancel);
+    window.removeEventListener('blur', blur);
     window.removeEventListener('keydown', key, true);
     cancelAnimationFrame(frame);
     if (!ghost) return;
     if (dropped && retry) look(true);
     window.clearTimeout(retry);
     document.body.classList.remove('is-dragging');
+    if (how === 'taken') {
+      ghost.remove();
+      ghost = null;
+      return;
+    }
     // the click that follows the release of the button must not select or open anything
     const swallow = (e: Event) => {
       e.stopPropagation();
@@ -169,16 +187,17 @@ export function pointerDrag(down: ReactPointerEvent, source: HTMLElement, handle
     });
   };
 
-  const up = () => finish(true);
-  const cancel = () => finish(false);
+  const up = () => finish('dropped');
+  const cancel = () => finish('cancelled');
+  const blur = () => finish(ghost && handlers.onLeave?.() ? 'taken' : 'cancelled');
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     e.stopPropagation();
-    finish(false);
+    finish('cancelled');
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', cancel);
-  window.addEventListener('blur', cancel);
+  window.addEventListener('blur', blur);
   window.addEventListener('keydown', key, true);
 }

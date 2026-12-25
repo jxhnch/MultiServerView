@@ -131,24 +131,7 @@ public sealed partial class Bridge
             case "sftp.checksum":
                 return new { sha256 = await Sftp(p).ChecksumAsync(Str(p, "path")) };
             case "sftp.dragOut":
-            {
-                // Server files dragged out of the window: downloaded into a temporary folder the moment a program takes them.
-                var session = Sftp(p);
-                var paths = Strings(p, "paths");
-                var drag = _platform.StartFileDragAsync(() =>
-                {
-                    PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
-                    var dir = PrivateTemp.NewFolder("drag");
-                    Task.Run(async () =>
-                    {
-                        foreach (var path in paths) await session.DownloadAsync(path, dir, _ => { }, CancellationToken.None);
-                    }).GetAwaiter().GetResult();
-                    return Directory.EnumerateFileSystemEntries(dir).ToList();
-                });
-                if (drag == null) throw new InvalidOperationException("Dragging files out of the window is not supported on this system.");
-                var result = await drag;
-                return new { delivered = result.Delivered, error = result.Error, inside = result.Inside, x = result.X, y = result.Y };
-            }
+                return await DragOutAsync(p);
             case "sftp.openExternal":
                 await OpenExternalAsync(Str(p, "sessionId"), Sftp(p), Str(p, "path"));
                 return null;
@@ -172,6 +155,10 @@ public sealed partial class Bridge
             case "local.reveal":
                 _platform.RevealInFileManager(Str(p, "path"));
                 return null;
+            case "local.dropped":
+                return new { paths = await _platform.DroppedFilesAsync() };
+            case "local.entries":
+                return Strings(p, "paths").Select(LocalFs.Entry).ToList();
             case "local.browse":
                 return LocalFs.Browse(Opt(p, "path").Length == 0 ? LocalFs.Home() : Opt(p, "path"));
             case "local.roots":

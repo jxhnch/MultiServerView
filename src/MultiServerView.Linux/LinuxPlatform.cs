@@ -16,9 +16,11 @@ internal sealed class LinuxPlatform : IHostPlatform
     private readonly Func<string, Task<string?>> _pickSavePath;
     private readonly Func<string, Task<string?>> _pickFolder;
     private readonly Func<string, bool> _window;
+    private readonly Action<Action>? _onUi;
 
-    public LinuxPlatform(string dataDir, Func<string, Task<string?>> pickSavePath, Func<string, Task<string?>> pickFolder, Func<string, bool> window)
+    public LinuxPlatform(string dataDir, Func<string, Task<string?>> pickSavePath, Func<string, Task<string?>> pickFolder, Func<string, bool> window, Action<Action>? onUi = null)
     {
+        _onUi = onUi;
         _pickSavePath = pickSavePath;
         _pickFolder = pickFolder;
         _window = window;
@@ -39,6 +41,24 @@ internal sealed class LinuxPlatform : IHostPlatform
     public Task<string?> PickSavePathAsync(string suggestedName) => _pickSavePath(suggestedName);
     public Task<string?> PickFolderAsync(string description) => _pickFolder(description);
     public bool WindowCommand(string command) => _window(command);
+
+    public bool CanDragFiles => Mac && _onUi != null;
+
+    public Task<FileDragResult> DragFilesAsync(FileDrag drag) => OnUi<FileDragResult>(done => MacFileDrag.Start(drag, done));
+
+    public Task<IReadOnlyList<string>> DroppedFilesAsync() => OnUi<IReadOnlyList<string>>(done => done.SetResult(MacFileDrag.Dropped()));
+
+    private Task<T> OnUi<T>(Action<TaskCompletionSource<T>> action)
+    {
+        if (!CanDragFiles) throw new NotSupportedException("Dragging files between programs is not supported on this system.");
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _onUi!(() =>
+        {
+            try { action(done); }
+            catch (Exception ex) { done.TrySetException(ex); }
+        });
+        return done.Task;
+    }
 
     public void OpenFile(string path)
     {

@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 export interface MenuItem {
   label: string;
   icon?: ReactNode;
+  /** Key that does the same, shown on the right. */
+  hint?: string;
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;
@@ -69,7 +71,8 @@ export function ContextMenu({ x, y, items, onClose, onPlaced }: { x: number; y: 
             }}
           >
             <span className="ctx-ico">{it.icon}</span>
-            {it.label}
+            <span className="ctx-label">{it.label}</span>
+            {it.hint && <kbd className="ctx-hint">{it.hint}</kbd>}
           </button>
         </div>
       ))}

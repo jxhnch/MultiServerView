@@ -92,7 +92,7 @@ internal static class Program
                     case "fullscreen": fullScreen = !fullScreen; OnUi(() => window!.SetFullScreen(fullScreen)); break;
                 }
                 return maximized;
-            });
+            }, OnUi);
 
         Bridge? bridge = null;
         void Emit(object payload)

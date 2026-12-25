@@ -154,6 +154,18 @@ export const IconFile = (p: IconProps) => (
     <path d="M14 3.5V8h4.5" />
   </Svg>
 );
+export const IconCompare = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="7" height="15" rx="1.8" />
+    <rect x="13.5" y="4.5" width="7" height="15" rx="1.8" />
+    <path d="M6 9h2M16 9h2M6 12.5h2" />
+  </Svg>
+);
+export const IconMore = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={2.8} />
+  </Svg>
+);
 export const IconArrowUp = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 19V5M6 11l6-6 6 6" />
