@@ -528,8 +528,6 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return { saved: true, path: `C:\\Users\\demo\\${params.part === 'private' ? 'id_demo' : 'id_demo.pub'}` };
     case 'proxmox.refreshIps':
       return { updated: 0, stillWithout: 0 };
-    case 'sftp.mountInfo':
-      return { supported: false, available: false, reason: '', drive: null };
     case 'workspaces.list':
       return [];
     case 'workspaces.reorder':
@@ -1219,9 +1217,6 @@ export const api = {
   sftpChmod: (sessionId: string, paths: string[], mode: number, recursive: boolean) => call<void>('sftp.chmod', { sessionId, paths, mode, recursive }),
   sftpChecksum: (sessionId: string, path: string) => call<{ sha256: string }>('sftp.checksum', { sessionId, path }),
   sftpOpenExternal: (sessionId: string, path: string) => call<void>('sftp.openExternal', { sessionId, path }),
-  sftpMountInfo: (sessionId: string) => call<{ supported: boolean; available: boolean; reason: string; drive: string | null }>('sftp.mountInfo', { sessionId }),
-  sftpMount: (sessionId: string, label: string, path: string) => call<{ drive: string }>('sftp.mount', { sessionId, label, path }),
-  sftpUnmount: (sessionId: string) => call<void>('sftp.unmount', { sessionId }),
   /** Windows: starts a drag of the system with these server files; resolves when it ends. delivered = another program took them. */
   sftpDragOut: (sessionId: string, paths: string[]) => call<{ delivered: boolean; error: string | null; inside: boolean; x: number; y: number }>('sftp.dragOut', { sessionId, paths }),
   localStat: (path: string) => call<FileStat>('local.stat', { path }),

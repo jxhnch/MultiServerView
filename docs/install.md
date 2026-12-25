@@ -110,7 +110,6 @@ It is the same app as on Linux (the system web view WKWebView instead of WebKitG
 - Local terminals use zsh or bash. Files are moved to the Finder trash.
 - Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.
 - Updates install themselves like on Windows (*Install and restart*), as long as the app sits in a folder you can write to (normally *Applications*).
-- There is no SFTP-as-drive button.
 
 ## First start
 

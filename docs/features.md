@@ -60,8 +60,6 @@ A two-pane file browser in the style of WinSCP. The left pane works on your PC t
 
 **Safe transfers.** A file is first written next to its target and replaces it only when it is complete, so a cancelled transfer does not damage a file that was already there. Deleting or renaming a link acts on the link, never on what it points to. Links are not copied; a *move* then keeps the original.
 
-**Open in Explorer (Windows).** The *Explorer* button connects the current server as a drive letter (from Z downwards, volume name = server name) and opens Windows Explorer at the folder you are in, so any program can read and write the files. A small button with the drive letter disconnects it again; closing the tab does too. It needs the free [Dokan](https://github.com/dokan-dev/dokany/releases) driver (`Dokan_x64.msi`, installed once with administrator rights); without it the button explains this. The drive uses the open SFTP connection, caches listings for a few seconds and is visible to your user only.
-
 **Two servers side by side.** *Left side* switches the left pane from this PC to another SSH host. Copy and move then go straight from one server to the other: the data passes through your PC but is not written to its disk. Copying a folder onto or into itself is refused.
 
 **F-keys:** F2 rename, F4 edit, F5 copy, F6 move, F7 new folder, Del delete, Alt+Enter properties.

@@ -70,7 +70,6 @@ export function SftpView({
   const noticeTimer = useRef<number | undefined>(undefined);
 
   // The left side shows this PC, or a second server with its own connection.
-  const [drive, setDrive] = useState<{ supported: boolean; available: boolean; reason: string; drive: string | null }>({ supported: false, available: false, reason: '', drive: null });
   const [leftId, setLeftId] = useState('');
   const leftHost = leftId ? (servers.find((x) => x.id === leftId) ?? null) : null;
   const [leftReady, setLeftReady] = useState(false);
@@ -219,31 +218,6 @@ export function SftpView({
 
   const connected = status === 'connected';
   const canTransfer = connected && leftReady;
-
-  useEffect(() => {
-    if (connected) void api.sftpMountInfo(tabId).then(setDrive).catch(() => undefined);
-    else setDrive((d) => ({ ...d, drive: null }));
-  }, [connected, tabId]);
-
-  const openInExplorer = () => {
-    api
-      .sftpMount(tabId, server.name, remote.data?.path ?? '/')
-      .then((r) => {
-        setDrive((d) => ({ ...d, drive: r.drive }));
-        setError('');
-      })
-      .catch(fail);
-  };
-
-  const ejectDrive = () => {
-    api
-      .sftpUnmount(tabId)
-      .then(() => {
-        setDrive((d) => ({ ...d, drive: null }));
-        flash('Drive disconnected.');
-      })
-      .catch(fail);
-  };
 
   // the keyboard works in the pane that had the focus last
   useEffect(() => {
@@ -689,23 +663,6 @@ export function SftpView({
         <button className={'ghost' + (compare ? ' on' : '')} title="Mark files that differ between the two folders" onClick={() => setCompare((c) => !c)}>
           Compare folders
         </button>
-        {drive.supported && (
-          <>
-            <button
-              className="ghost"
-              disabled={!connected}
-              title={drive.drive ? `Open ${drive.drive} in Windows Explorer` : 'Connects this server as a drive and opens it in Windows Explorer'}
-              onClick={openInExplorer}
-            >
-              <IconFolder size={15} /> Explorer
-            </button>
-            {drive.drive && (
-              <button className="ghost" title={`Disconnect the drive ${drive.drive}`} onClick={ejectDrive}>
-                {drive.drive.slice(0, 2)} <IconClose size={13} />
-              </button>
-            )}
-          </>
-        )}
         <button className="ghost" onClick={onReconnect}>
           <IconRefresh size={15} /> Reconnect
         </button>

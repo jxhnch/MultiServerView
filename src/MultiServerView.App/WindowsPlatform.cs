@@ -25,11 +25,6 @@ internal sealed class WindowsPlatform : IHostPlatform
     public string Name => "windows";
     public IBrowserController? Browser { get; set; }
 
-    public IRemoteDrive? RemoteDrive { get; } = new Drive.DokanRemoteDrive();
-
-    public void OpenFolder(string path) =>
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Path.GetFullPath(path) }, UseShellExecute = false });
-
     /// <summary>Set by the window: runs the drag on the UI thread.</summary>
     public Func<Func<IReadOnlyList<string>>, Task<FileDragResult>>? FileDrag { get; set; }
     public Task<FileDragResult>? StartFileDragAsync(Func<IReadOnlyList<string>> materialize) => FileDrag?.Invoke(materialize);

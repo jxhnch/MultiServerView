@@ -91,10 +91,6 @@ public interface IHostPlatform
     /// <summary>The integrated browser of the platform, or null.</summary>
     IBrowserController? Browser => null;
 
-    IRemoteDrive? RemoteDrive => null;
-
-    void OpenFolder(string path) => RevealInFileManager(path);
-
     /// <summary>
     /// Starts a drag of the system (mouse button still down) with files that only exist once another program takes them:
     /// <paramref name="materialize"/> downloads them and returns their local paths. null = the platform has no such drag.
@@ -115,12 +111,4 @@ public interface IHostPlatform
 /// How a drag of files out of the window ended: Delivered = a program took them; Error = the download failed; Inside = it
 /// was dropped on this window itself, at X/Y (CSS pixels of the page), so the page handles it as a normal transfer.
 /// </summary>
-public interface IRemoteDrive
-{
-    bool IsAvailable(out string reason);
-    string? Mounted(string key);
-    string Mount(string key, string label, MultiServerView.Core.Sftp.SftpSession session);
-    void Unmount(string key);
-}
-
 public sealed record FileDragResult(bool Delivered, string? Error, bool Inside = false, double X = 0, double Y = 0);
