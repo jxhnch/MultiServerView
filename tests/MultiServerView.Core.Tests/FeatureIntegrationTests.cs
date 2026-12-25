@@ -107,7 +107,7 @@ public class FeatureIntegrationTests : IDisposable
         await sftp.ConnectAsync();
         var big = Path.Combine(_tmp, "big.bin");
         File.WriteAllBytes(big, new byte[20_000_000]);
-        using var cts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource(); // not disposed: progress still arrives after the upload was cancelled
         await sftp.MakeDirAsync(_remoteRoot);
 
         var task = sftp.UploadAsync(big, _remoteRoot, p => { if (p.Done > 0) cts.Cancel(); }, cts.Token);
