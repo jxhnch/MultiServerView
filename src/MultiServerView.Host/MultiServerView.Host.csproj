@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MultiServerView.Core.Tests" />
     <ProjectReference Include="..\MultiServerView.Core\MultiServerView.Core.csproj" />
   </ItemGroup>
 

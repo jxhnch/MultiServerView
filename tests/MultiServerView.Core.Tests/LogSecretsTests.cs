@@ -1,5 +1,3 @@
-using System.Reflection;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using MultiServerView.Core;
 using MultiServerView.Host;
@@ -81,17 +79,8 @@ public sealed class LogSecretsTests : IDisposable
         var vault = new VaultStore(Path.Combine(_dir, "vault.msv"));
         vault.Create("test-master-123");
         vault.Upsert(new ServerEntry { Name = "web01", Host = "192.0.2.1", Username = "u" });
-        var host = typeof(Bridge).Assembly;
-        Func<string, JsonElement, Task<object?>> bridge = (_, _) => Task.FromResult<object?>(null);
-        var screens = Activator.CreateInstance(host.GetType("MultiServerView.Host.ScreenHub")!, (Action<object>)(_ => { }));
-        var type = host.GetType("MultiServerView.Host.McpAppTools")!;
-        var tools = type.GetConstructors().Single().Invoke([vault, bridge, (Action<Action<object>>)(_ => { }), screens, null, null, null, new HistoryStore(path), null, null]);
-        async Task<string> Call(string name, JsonObject args)
-        {
-            var task = (Task)type.GetMethod("CallAsync")!.Invoke(tools, [name, args, CancellationToken.None])!;
-            await task;
-            return task.GetType().GetProperty("Result")!.GetValue(task)!.ToString()!;
-        }
+        var tools = new McpAppTools(vault, (_, _) => Task.FromResult<object?>(null), _ => { }, new ScreenHub(_ => { }), history: new HistoryStore(path));
+        async Task<string> Call(string name, JsonObject args) => (await tools.CallAsync(name, args, CancellationToken.None)).Text;
 
         var opened = await Call("terminal_open", new JsonObject { ["host"] = "web01" });
         var id = System.Text.RegularExpressions.Regex.Match(opened, "mcp-term-[0-9a-f]+").Value;

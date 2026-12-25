@@ -254,6 +254,7 @@ public sealed class SourceService
                 SetStatus(dirty ? SourceState.Pending : SourceState.Ready, "Not reachable: " + ex.Message + (dirty ? " Your changes are saved on this PC and will be saved there when it works again." : ""));
                 return RefreshOutcome.Offline;
             }
+            ct.ThrowIfCancellationRequested(); // too late: the vault may be open by now
 
             if (remote == null)
             {

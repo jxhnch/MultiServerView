@@ -184,18 +184,9 @@ public sealed class FolderRemote : ISyncRemote, IConflictAware
     /// <summary>Writes to a helper file first and then replaces the real one - so no other device sees a half-written file.</summary>
     private async Task WriteAsync(byte[] blob, CancellationToken ct)
     {
-        var temp = Path.Combine(_folder, $".{FileName}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
-            if (!OperatingSystem.IsWindows()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var fs = new FileStream(temp, opts))
-                await fs.WriteAsync(blob, ct);
-            File.Move(temp, FilePath, overwrite: true);
-        }
+        try { await AtomicFile.WriteAsync(FilePath, blob, ct); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { File.Delete(temp); } catch (Exception) { /* cleaning up is only a best effort */ }
             throw new SyncException("Cannot write to the sync folder: " + ex.Message, ex);
         }
     }
