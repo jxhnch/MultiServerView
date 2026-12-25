@@ -9,7 +9,7 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 | Part | Role |
 |---|---|
 | `src/MultiServerView.Core` | Vault, crypto, sync sources, SSH/SFTP (SSH.NET), importers, MCP protocol. No UI, no platform code |
-| `src/MultiServerView.Host` | `Bridge.cs` answers the calls of the interface, plus MCP tools, web proxy, RDP proxy, automatic saving |
+| `src/MultiServerView.Host` | `Bridge.*.cs` answers the calls of the interface, plus MCP tools, web proxy, RDP proxy, automatic saving |
 | `src/MultiServerView.App` | Windows window (WinForms, WebView2), native RDP control, self-test in `MainForm.Smoke.cs` |
 | `src/MultiServerView.Linux` | Linux and macOS window (Photino), self-test in `SelfTest.cs` |
 | `src/MultiServerView.Cli` | `msv` command line tool |
@@ -19,9 +19,22 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 
 ## How the parts talk
 
-- The interface sends `{ id, method, params }`, `Bridge.DispatchAsync` answers `{ id, result }` or `{ id, error }`. Types: `ui/src/bridge.ts`. Every new method needs an entry in the mock there, so that `npm run dev` keeps working.
+- The interface sends `{ id, method, params }`, `Bridge.DispatchAsync` answers `{ id, result }` or `{ id, error }`. The part of the method before the dot decides which file answers (`Bridge.Vault.cs`, `Bridge.Hosts.cs`, `Bridge.Terminal.cs` and so on), a new prefix has to be added there. Types: `ui/src/bridge.ts`. Every new method needs an entry in the mock there, so that `npm run dev` keeps working.
 - The host pushes events (`ssh.data`, `vault.changed`, ...). The MCP terminals listen to the same events, so a tap runs for all terminal output and must stay cheap.
 - MCP tools (`McpAppTools.cs`) call the same bridge methods as the interface. Limits (read only, workspaces, local files) and the confirmations are checked there.
+
+## How the interface is built
+
+`ui/src/App.tsx` holds the shared state and puts the parts together:
+
+| File | Contents |
+|---|---|
+| `useTabs.ts`, `useTabDrag.ts` | Open tabs, split views, dragging tabs |
+| `useHosts.ts`, `useImport.ts` | Saving, deleting and arranging hosts, workspaces, importing files |
+| `useVmStates.ts`, `useMcpScreens.ts` | Power state of VMs, screens operated by AI tools |
+| `useShortcuts.ts`, `useAutoLock.ts`, `useUpdateNotices.ts` | Keyboard, automatic lock, update messages |
+| `TabBar.tsx`, `HomeNav.tsx`, `SessionViews.tsx` | Tab bar, left menu, content of all open tabs |
+| `appState.ts` | Shared types and constants |
 
 ## Rules that must hold
 
@@ -47,7 +60,6 @@ The version is in `src/Directory.Build.props`. A tag `v*` starts `release.yml`.
 
 ## Open points
 
-- `Bridge.cs` and `ui/src/App.tsx` are too long and should be split by area.
 - Updates are checked against a checksum but not signed. A signature needs a key that is kept outside the repository.
 - `VaultStore.List` and `Find` return the live objects. Use `Clone()` before changing one.
 - An unknown server is recognized by its error text (`HostConfirmedAsync`), a typed exception would be safer.
