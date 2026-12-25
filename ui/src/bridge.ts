@@ -1,4 +1,5 @@
 import type { Credentials } from './PasswordPrompt';
+import { isMac } from './platform';
 import {
   DEFAULT_PORT,
   type BrowseResult,
@@ -419,6 +420,18 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (params.password !== mock.password) throw new Error('Wrong password.');
       mock.unlocked = true;
       return null;
+    case 'vault.deviceStatus':
+      return mockDevice();
+    case 'vault.deviceEnable':
+      need();
+      localStorage.setItem('msv-mock-device', '1');
+      return mockDevice();
+    case 'vault.deviceDisable':
+      localStorage.removeItem('msv-mock-device');
+      return mockDevice();
+    case 'vault.deviceUnlock':
+      mock.unlocked = true;
+      return { unlocked: true };
     case 'vault.lock':
       mock.unlocked = false;
       return null;
@@ -1134,6 +1147,17 @@ const MOCK_VMWARE: Omit<VmwareVmInfo, 'imported'>[] = [
   { vmx: 'C:\\VMs\\ubuntu\\ubuntu.vmx', name: 'ubuntu', guestOs: 'ubuntu-64', os: 'ubuntu', protocol: 'ssh', connection: 'nat', running: false, ip: null },
 ];
 
+/**
+ * Unlocking with Windows Hello or Touch ID. `name` is empty on systems without it, `ready` is false after a restart until
+ * the vault was unlocked once with the master password.
+ */
+export type DeviceUnlock = { name: string; available: boolean; enabled: boolean; ready: boolean };
+
+function mockDevice(): DeviceUnlock {
+  const on = localStorage.getItem('msv-mock-device') === '1';
+  return { name: isMac ? 'Touch ID' : 'Windows Hello', available: true, enabled: on, ready: on };
+}
+
 /** Why a host does not answer (see HostDiagnosis.cs). */
 export type HostDiagnosis = { state: 'up' | 'closed' | 'down' | 'unknown'; message: string; hint: string; canStartTailscale: boolean };
 
@@ -1142,6 +1166,10 @@ export const api = {
   vaultCreate: (password: string) => call<void>('vault.create', { password }),
   vaultUnlock: (password: string) => call<void>('vault.unlock', { password }),
   vaultLock: () => call<void>('vault.lock'),
+  deviceStatus: () => call<DeviceUnlock>('vault.deviceStatus'),
+  deviceUnlock: () => call<{ unlocked: boolean }>('vault.deviceUnlock'),
+  deviceEnable: () => call<DeviceUnlock>('vault.deviceEnable'),
+  deviceDisable: () => call<DeviceUnlock>('vault.deviceDisable'),
 
   serversList: () => call<Server[]>('servers.list'),
   serversSave: (s: Server, copyPasswordFrom?: string) => call<Server>('servers.save', { ...s, copyPasswordFrom }),

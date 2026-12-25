@@ -19,9 +19,27 @@ public sealed partial class Bridge
                 // First look at the source: a newer vault from another device is taken over before it is opened.
                 if (_source.Settings.IsConfigured) await _auto.RefreshBeforeUnlockAsync(TimeSpan.FromSeconds(3));
                 _vault.Unlock(Str(p, "password"));
+                _deviceUnlock.Remember();
                 _ = _auto.RefreshNowAsync().ContinueWith(_ => { }); // saves waiting changes / reports a conflict
                 return null;
             }
+            case "vault.deviceStatus":
+                return await _deviceUnlock.StatusAsync();
+            case "vault.deviceUnlock":
+            {
+                if (_source.Settings.IsConfigured) await _auto.RefreshBeforeUnlockAsync(TimeSpan.FromSeconds(3));
+                try { await _deviceUnlock.UnlockAsync(); }
+                catch (OperationCanceledException) { return new { unlocked = false }; }
+                _ = _auto.RefreshNowAsync().ContinueWith(_ => { });
+                return new { unlocked = true };
+            }
+            case "vault.deviceEnable":
+                try { await _deviceUnlock.EnableAsync(); }
+                catch (OperationCanceledException) { /* the status says that it is still off */ }
+                return await _deviceUnlock.StatusAsync();
+            case "vault.deviceDisable":
+                await _deviceUnlock.DisableAsync();
+                return await _deviceUnlock.StatusAsync();
             case "vault.summary":
                 return _vault.Summary();
             case "vault.clear":
@@ -38,6 +56,7 @@ public sealed partial class Bridge
             case "vault.changePassword":
             {
                 _vault.ChangePassword(Str(p, "oldPassword"), Str(p, "newPassword"));
+                _deviceUnlock.Remember();
                 if (!_source.Settings.IsConfigured) return new { cloud = "none" };
                 try
                 {

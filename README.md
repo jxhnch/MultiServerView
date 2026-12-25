@@ -136,7 +136,7 @@ macOS, Linux packages, dependencies and uninstalling: **[Installation guide](doc
 
 ## Vault and security
 
-Your vault is encrypted with **AES-256-GCM**, using a key derived from your master password (**PBKDF2-SHA256, 600,000 iterations**). It is encrypted before it leaves your PC.
+Your vault is encrypted with **AES-256-GCM**, using a key derived from your master password (**PBKDF2-SHA256, 600,000 iterations**). It is encrypted before it leaves your PC. If you like, unlock it with **Windows Hello** or **Touch ID** (off by default, the master password is needed once after every restart).
 
 You choose where it lives:
 

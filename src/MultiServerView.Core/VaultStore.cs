@@ -86,6 +86,36 @@ public sealed class VaultStore
         }
     }
 
+    /// <summary>Unlocks with an already derived key. Throws <see cref="VaultMismatchException"/> if the vault has another master password now.</summary>
+    public void UnlockWithKey(VaultKey key)
+    {
+        lock (_gate)
+        {
+            if (!Exists) throw new InvalidOperationException("No vault exists yet.");
+            var plain = VaultCrypto.OpenWithKey(File.ReadAllBytes(_path), key);
+            try
+            {
+                _data = JsonSerializer.Deserialize<VaultData>(plain, Json.Options) ?? new VaultData();
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
+            if (_key != null) CryptographicOperations.ZeroMemory(_key.Key);
+            _key = new VaultKey(key.Key.ToArray(), key.Salt.ToArray(), key.Iterations);
+        }
+    }
+
+    /// <summary>Lends the key of the open vault to <paramref name="use"/>, which must not keep it.</summary>
+    internal void UseKey(Action<VaultKey> use)
+    {
+        lock (_gate)
+        {
+            Data();
+            use(_key!);
+        }
+    }
+
     public void Lock()
     {
         lock (_gate)

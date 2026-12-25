@@ -3,6 +3,7 @@
 [← Back to the README](../README.md)
 
 - [Encryption](#encryption)
+- [Windows Hello and Touch ID](#windows-hello-and-touch-id)
 - [Choose where your vault lives](#choose-where-your-vault-lives)
 - [Several devices and offline use](#several-devices-and-offline-use)
 - [Security in short](#security-in-short)
@@ -18,6 +19,17 @@ The master password must have at least 8 characters. **There is no recovery.**
 In *Settings* you can change the master password, set an auto-lock, back up the vault, or use **Clear vault** to wipe everything (with several confirmation steps).
 
 The app keeps an encrypted copy of the vault file for each of the last 7 days it was changed (`vault.msv.daily-yyyyMMdd` next to the vault). They open with the same master password. Changing the master password or clearing the vault deletes them.
+
+## Windows Hello and Touch ID
+
+*Settings → Security → Unlock with Windows Hello* (on the Mac *Unlock with Touch ID*) opens the vault with your face, fingerprint or Windows PIN. It is off until you turn it on, and applies to this device only. The master password always keeps working.
+
+- **After a restart you enter the master password once** (on Windows also after signing out). From then on the gesture is enough, also after the automatic lock or after closing the app.
+- It is slightly less strict than the master password alone: anyone who can unlock the device with your face, finger or Windows PIN can open the vault.
+- The vault key is not stored on disk. It is kept in memory that the system forgets at a restart, encrypted for a key that Windows Hello or the Secure Enclave of the Mac only releases after the gesture. Your master password is not stored anywhere.
+- After a change of the master password on another device you enter the new one once.
+- On the Mac it needs a built-in fingerprint sensor or a keyboard with Touch ID. If you add or remove fingerprints in macOS, turn the option off and on again.
+- Linux has no such option.
 
 ## Choose where your vault lives
 

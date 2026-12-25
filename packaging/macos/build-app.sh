@@ -19,6 +19,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$PUB"/. "$APP/Contents/MacOS/"
 chmod 755 "$APP/Contents/MacOS/multiserverview" "$APP/Contents/MacOS/msv"
 
+case "$ARCH" in
+  arm64) SWIFT_ARCH=arm64 ;;
+  x64) SWIFT_ARCH=x86_64 ;;
+  *) echo "Unknown architecture: $ARCH" >&2; exit 1 ;;
+esac
+xcrun swiftc -O -emit-library -module-name msvtouchid -target "$SWIFT_ARCH-apple-macos12.0" \
+  -import-objc-header "$HERE/touchid/shm.h" "$HERE/touchid/touchid.swift" \
+  -Xlinker -install_name -Xlinker @rpath/libmsvtouchid.dylib \
+  -o "$APP/Contents/MacOS/libmsvtouchid.dylib"
+
 ICONSET="$WORK/icon.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 64 128 256 512; do

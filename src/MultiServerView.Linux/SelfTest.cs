@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MultiServerView.Core;
@@ -75,6 +76,23 @@ internal static class SelfTest
 
             await Call("app.saveOpenTabs", new { tabs = new[] { new { kind = "session", servers = new[] { "some-id" } } }, active = 0 });
             Check("Open tabs are remembered", (await Call("app.openTabs")).GetProperty("tabs")[0].GetProperty("servers")[0].GetString() == "some-id" && File.Exists(Path.Combine(data, "tabs.json")));
+
+            // Touch ID: a test machine has no fingerprint, so the key is created without that condition
+            if (AppContext.BaseDirectory.Contains(".app/Contents/MacOS"))
+            {
+                var touchId = await Call("vault.deviceStatus");
+                Check("Touch ID: known to the app, off by default", touchId.GetProperty("name").GetString() == "Touch ID" && !touchId.GetProperty("enabled").GetBoolean());
+                var device = TouchIdKeys.Create(biometric: false);
+                using var other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                using var devicePublic = P256Point.Import(device.PublicKey);
+                Check("Touch ID: key in the Secure Enclave works", TouchIdKeys.Agree(device.Handle, P256Point.Export(other)).SequenceEqual(other.DeriveRawSecretAgreement(devicePublic.PublicKey)));
+                var touchIdKeys = new TouchIdKeys(data);
+                touchIdKeys.WriteSession([1, 2, 3]);
+                touchIdKeys.WriteSession([4, 5, 6, 7]);
+                Check("Touch ID: session memory can be replaced and read", touchIdKeys.ReadSession()?.SequenceEqual(new byte[] { 4, 5, 6, 7 }) == true);
+                touchIdKeys.ClearSession();
+                Check("Touch ID: session memory is cleared", touchIdKeys.ReadSession() == null);
+            }
 
             // vault source: a folder, changes are saved there by themselves
             var sourceDir = Path.Combine(dir, "source-folder");

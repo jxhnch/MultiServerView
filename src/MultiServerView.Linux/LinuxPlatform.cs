@@ -25,6 +25,7 @@ internal sealed class LinuxPlatform : IHostPlatform
         _pickFolder = pickFolder;
         _window = window;
         Secrets = new KeyFileProtector(Path.Combine(dataDir, "secret.key"));
+        if (Mac) DeviceKeys = new TouchIdKeys(dataDir);
         _updater = new SelfUpdater(window);
     }
 
@@ -33,6 +34,7 @@ internal sealed class LinuxPlatform : IHostPlatform
     public string Name => Mac ? "macos" : "linux";
     public bool CustomTitleBar => false;
     public ISecretProtector Secrets { get; }
+    public IDeviceKeys? DeviceKeys { get; }
 
     public bool CanSelfUpdate => _updater.CanUpdate;
     public Func<string, bool>? UpdateAsset => _updater.Asset;

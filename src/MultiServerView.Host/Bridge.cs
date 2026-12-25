@@ -42,10 +42,12 @@ public sealed partial class Bridge : IDisposable
     private (UpdateInfo Info, DateTimeOffset At)? _cachedUpdate;
     private readonly InstalledVersion? _installedVersion;
     private readonly OpenTabsStore? _openTabs;
+    private readonly DeviceUnlock _deviceUnlock;
 
-    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform, InstalledVersion? installedVersion = null, OpenTabsStore? openTabs = null)
+    public Bridge(VaultStore vault, SourceService source, HistoryStore history, AppSettingsStore settings, IRdpController rdp, Action<object> emit, IHostPlatform platform, InstalledVersion? installedVersion = null, OpenTabsStore? openTabs = null, DeviceUnlock? deviceUnlock = null)
     {
         _openTabs = openTabs;
+        _deviceUnlock = deviceUnlock ?? new DeviceUnlock(vault, null, platform.Secrets, "");
         _installedVersion = installedVersion;
         _platform = platform;
         _vault = vault;
