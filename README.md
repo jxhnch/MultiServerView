@@ -51,7 +51,7 @@ MultiServerView is a desktop app for people who jump between many machines: home
 | | |
 |---|---|
 | **SSH** | xterm.js terminal, password or key login, host key check, 10 color schemes |
-| **SFTP** | Two panes (this PC and a server, or two servers), drag & drop, WinSCP-style F-keys, folder compare, edit remote files in your own editor |
+| **SFTP** | Two panes (this PC and a server, or two servers), drag & drop, also with Explorer and Finder, WinSCP-style F-keys, folder compare, edit remote files in your own editor |
 | **RDP** | Inside a tab. Windows uses the same native control as `mstsc`; Linux and macOS draw it in the app |
 | **VNC** | noVNC with clipboard and Ctrl+Alt+Del |
 | **Local terminal** | PowerShell, cmd, WSL, Git Bash or your Linux/macOS shell in a tab, also inside a split view |

@@ -52,15 +52,16 @@ A two-pane file browser in the style of WinSCP. The left pane works on your PC t
 
 | Area | What you can do |
 |---|---|
-| **Transfer** | Drag & drop, whole folders, progress, speed and cancel, overwrite choices (all / only older / skip); on Windows also straight out of the window into Explorer, the desktop or another program |
+| **Transfer** | Drag & drop, whole folders, progress, speed and cancel, overwrite choices (all / only older / skip). Drop onto a folder or a part of the path to put files there; a note says what the drop will do |
+| **Other programs** | On Windows and macOS drag files out of the window into Explorer, Finder, the desktop or another program, and from there onto the server. A download starts when you let go and runs in the background. On Windows, files of a server cannot be dropped directly on a program icon in Explorer, drop them into a folder first |
 | **Navigate** | Editable path bar, back and forward history, bookmarks, sortable columns, filter, hidden-files switch; a reconnect opens the same folders again |
-| **Select** | Multi-select with masks, right-click menus, move by dragging onto a folder |
+| **Select** | Multi-select with masks, right-click menus, move by dragging onto a folder. The buttons for the selected files are at the bottom of each side |
 | **Edit** | Open remote files in your own editor (uploaded again on every save), or use the built-in text editor |
 | **Inspect** | Change permissions (chmod, also recursive), folder sizes, SHA-256 checksums, compare folders |
 
 **Safe transfers.** A file is first written next to its target and replaces it only when it is complete, so a cancelled transfer does not damage a file that was already there. Deleting or renaming a link acts on the link, never on what it points to. Links are not copied; a *move* then keeps the original.
 
-**Two servers side by side.** *Left side* switches the left pane from this PC to another SSH host. Copy and move then go straight from one server to the other: the data passes through your PC but is not written to its disk. Copying a folder onto or into itself is refused.
+**Two servers side by side.** Click the name *This PC* above the left pane to show another SSH host there. Copy and move then go straight from one server to the other: the data passes through your PC but is not written to its disk. Copying a folder onto or into itself is refused.
 
 **F-keys:** F2 rename, F4 edit, F5 copy, F6 move, F7 new folder, Del delete, Alt+Enter properties.
 

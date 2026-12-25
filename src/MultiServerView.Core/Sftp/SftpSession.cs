@@ -189,6 +189,7 @@ public sealed partial class SftpSession : IDisposable
     public async Task UploadAsync(string localPath, string remoteDir, Action<TransferProgress> progress, CancellationToken ct)
     {
         var client = Client;
+        progress = new ProgressGate(progress).Report;
         var name = Path.GetFileName(localPath.TrimEnd(Path.DirectorySeparatorChar, '/'));
 
         var (files, dirs) = await Task.Run(() =>
@@ -292,6 +293,7 @@ public sealed partial class SftpSession : IDisposable
     public async Task<int> DownloadAsync(string remotePath, string localDir, Action<TransferProgress> progress, CancellationToken ct)
     {
         var client = Client;
+        progress = new ProgressGate(progress).Report;
         var name = remotePath.TrimEnd('/').Split('/').Last();
         var rootLocal = SafeLocalChildPath(localDir, name);
 

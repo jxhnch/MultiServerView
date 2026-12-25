@@ -53,6 +53,10 @@ export type HostEvent =
   | { event: 'confirm.request'; requestId: string; title: string; message: string; confirm: string }
   | { event: 'forward.status'; ruleId: string; running: boolean; error: string | null }
   | { event: 'sftp.progress'; sessionId: string; transferId: string; name: string; done: number; total: number; finished: boolean }
+  /** Server files dragged into another program: the download after the drop. */
+  | { event: 'sftp.handover'; sessionId: string; transferId: string; state: 'running' | 'done' | 'error'; error: string | null }
+  /** A drag that has left the window: position in the page. */
+  | { event: 'sftp.dragMoved'; transferId: string; x: number; y: number; inside: boolean }
   | { event: 'sftp.externalSaved'; sessionId: string; name: string; error: string | null }
   | { event: 'sftp.externalLost'; name: string; folder: string; error: string }
   | { event: 'window.state'; maximized: boolean }
@@ -97,11 +101,14 @@ export function fromB64(b64: string): Uint8Array {
 
 interface Transport {
   post(message: unknown): void;
+  /** Sends dropped files along, so that the host learns their paths (Windows). */
+  postFiles?(message: unknown, files: File[]): void;
   onMessage(listener: (data: unknown) => void): void;
 }
 
 interface WebView2Api {
   postMessage(message: unknown): void;
+  postMessageWithAdditionalObjects(message: unknown, objects: File[]): void;
   addEventListener(type: 'message', listener: (e: MessageEvent) => void): void;
 }
 interface PhotinoApi {
@@ -124,6 +131,7 @@ function findTransport(): Transport | null {
   if (webview)
     return {
       post: (m) => webview.postMessage(m),
+      postFiles: (m, files) => webview.postMessageWithAdditionalObjects(m, files),
       onMessage: (l) => webview.addEventListener('message', (e) => l(e.data)),
     };
   const photino = w.external;
@@ -164,11 +172,12 @@ if (transport) {
   });
 }
 
-function callNative<T>(method: string, params?: unknown): Promise<T> {
+function callNative<T>(method: string, params?: unknown, files?: File[]): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    transport!.post({ id, method, params });
+    if (files && transport!.postFiles) transport!.postFiles({ id, method, params }, files);
+    else transport!.post({ id, method, params });
   });
 }
 
@@ -324,11 +333,17 @@ const remoteFs = mkFs('/', [
   ['/home', null], ['/home/demo', null], ['/home/demo/projects', null], ['/home/demo/backups', null],
   ['/home/demo/projects/app.py', 4210], ['/home/demo/projects/README.md', 1288], ['/home/demo/notes.txt', 612],
   ['/home/demo/deploy.sh', 934], ['/home/demo/backups/db-2026-11-01.sql.gz', 52_428_800], ['/home/demo/.bashrc', 3771],
+  ['/home/demo/projects/logo.png', 48_210], ['/home/demo/projects/docker-compose.yml', 1840], ['/home/demo/backups/www-2026-11-01.tar.gz', 318_767_104],
+  ['/home/demo/logs', null], ['/home/demo/logs/access.log', 8_912_004], ['/home/demo/logs/error.log', 20_480], ['/home/demo/public_html', null],
+  ['/home/demo/public_html/index.html', 5120], ['/home/demo/config.yaml', 2210],
 ]);
 const localFs = mkFs('\\', [
   ['C:\\Users', null], ['C:\\Users\\demo', null], ['C:\\Users\\demo\\Documents', null], ['C:\\Users\\demo\\Downloads', null],
   ['C:\\Users\\demo\\Documents\\quote.pdf', 184_320], ['C:\\Users\\demo\\Documents\\config.yaml', 2048],
   ['C:\\Users\\demo\\Downloads\\release.zip', 12_582_912],
+  ['C:\\Users\\demo\\Desktop', null], ['C:\\Users\\demo\\Pictures', null], ['C:\\Users\\demo\\Pictures\\team.jpg', 2_411_724],
+  ['C:\\Users\\demo\\config.yaml', 2048], ['C:\\Users\\demo\\index.html', 5400], ['C:\\Users\\demo\\invoice-2026-118.pdf', 184_320],
+  ['C:\\Users\\demo\\budget.xlsx', 38_912], ['C:\\Users\\demo\\setup.zip', 9_437_184],
 ]);
 const parentOf = (path: string, sep: string) => {
   const i = path.lastIndexOf(sep);
@@ -632,7 +647,7 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (params.action === 'status') return { supported: false, path: '', exists: false, configured: false, upToDate: false };
       return onlyNative('Configuring AI tools');
     case 'app.info':
-      return { platform: 'browser', customTitleBar: true, canSelfUpdate: false };
+      return { platform: 'browser', customTitleBar: true, canSelfUpdate: false, dragFiles: false };
     case 'update.check':
       return { current: 'dev', available: false, version: '', notes: '', pageUrl: '', canInstall: false };
     case 'update.finished':
@@ -973,6 +988,12 @@ async function callMock(method: string, params: any): Promise<unknown> {
     case 'local.delete':
       for (const path of params.paths as string[]) fsDelete(localFs, path, '\\');
       return null;
+    case 'local.dropped':
+      return { paths: [] };
+    case 'local.entries':
+      return (params.paths as string[]).map((path) => localFs.get(path)).filter(Boolean);
+    case 'sftp.dragOut':
+      return { inside: false, x: 0, y: 0 };
     case 'local.browse':
       return fsList(localFs, params.path || 'C:\\Users\\demo', '\\');
     case 'local.roots':
@@ -1004,12 +1025,14 @@ export interface PlatformInfo {
   /** The app draws its own title bar and window buttons (Windows); otherwise the system title bar is used. */
   customTitleBar: boolean;
   canSelfUpdate: boolean;
+  /** Files can be dragged between this window and other programs. */
+  dragFiles: boolean;
 }
 
 let platformPromise: Promise<PlatformInfo> | null = null;
 /** Asked once; "browser" in the demo mode. */
 export const getPlatform = (): Promise<PlatformInfo> =>
-  (platformPromise ??= isNative ? api.appInfo().catch(() => ({ platform: 'windows' as const, customTitleBar: true, canSelfUpdate: false })) : Promise.resolve({ platform: 'browser' as const, customTitleBar: true, canSelfUpdate: false }));
+  (platformPromise ??= isNative ? api.appInfo().catch(() => ({ platform: 'windows' as const, customTitleBar: true, canSelfUpdate: false, dragFiles: false })) : Promise.resolve({ platform: 'browser' as const, customTitleBar: true, canSelfUpdate: false, dragFiles: false }));
 
 export interface UpdateStatus {
   current: string;
@@ -1217,8 +1240,11 @@ export const api = {
   sftpChmod: (sessionId: string, paths: string[], mode: number, recursive: boolean) => call<void>('sftp.chmod', { sessionId, paths, mode, recursive }),
   sftpChecksum: (sessionId: string, path: string) => call<{ sha256: string }>('sftp.checksum', { sessionId, path }),
   sftpOpenExternal: (sessionId: string, path: string) => call<void>('sftp.openExternal', { sessionId, path }),
-  /** Windows: starts a drag of the system with these server files; resolves when it ends. delivered = another program took them. */
-  sftpDragOut: (sessionId: string, paths: string[]) => call<{ delivered: boolean; error: string | null; inside: boolean; x: number; y: number }>('sftp.dragOut', { sessionId, paths }),
+  /** Continues a drag outside the window. Finished when the mouse button is released. */
+  sftpDragOut: (a: { sessionId: string; transferId: string; local: boolean; items: { path: string; isDir: boolean }[] }) => call<{ inside: boolean; x: number; y: number }>('sftp.dragOut', a),
+  /** Paths of files that were just dropped on the page. */
+  localDropped: async (files: File[]): Promise<string[]> => (isNative ? await callNative<{ paths: string[] }>('local.dropped', {}, files) : { paths: [] as string[] }).paths,
+  localEntries: (paths: string[]) => call<FileEntry[]>('local.entries', { paths }),
   localStat: (path: string) => call<FileStat>('local.stat', { path }),
   localChecksum: (path: string) => call<{ sha256: string }>('local.checksum', { path }),
   localCreateFile: (path: string) => call<void>('local.createFile', { path }),

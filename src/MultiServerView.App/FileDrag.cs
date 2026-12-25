@@ -1,15 +1,18 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using MultiServerView.Host;
+using IDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 
 namespace MultiServerView.App;
 
 public sealed partial class MainForm
 {
-    /// <summary>
-    /// Runs a drag of Windows with server files (see <see cref="LazyFileDrop"/>). Called while the mouse button is still down
-    /// from the drag start in the page; if it was released already, nothing happens.
-    /// </summary>
-    private Task<FileDragResult> StartFileDrag(Func<IReadOnlyList<string>> materialize)
+    /// <summary>Called while the mouse button is still down. If it was released already, nothing happens.</summary>
+    private Task<FileDragResult> StartFileDrag(FileDrag drag)
     {
         var tcs = new TaskCompletionSource<FileDragResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         BeginInvoke(() =>
@@ -18,112 +21,417 @@ public sealed partial class MainForm
             {
                 if ((MouseButtons & MouseButtons.Left) == 0)
                 {
-                    tcs.SetResult(new FileDragResult(false, null));
+                    tcs.SetResult(new FileDragResult());
                     return;
                 }
-                var data = new LazyFileDrop(this, materialize);
-                var cancelled = false;
-                void OnQuery(object? sender, QueryContinueDragEventArgs e)
-                {
-                    if (e.EscapePressed) cancelled = true;
-                }
-                QueryContinueDrag += OnQuery;
-                try
-                {
-                    DoDragDrop(data.ForDrag(), DragDropEffects.Copy);
-                }
-                finally
-                {
-                    QueryContinueDrag -= OnQuery;
-                }
-                // Released over this window: the page does the transfer (to the other pane, into a folder)
-                if (!data.Delivered && data.Error == null && !cancelled && LazyFileDrop.IsOver(this))
-                {
-                    var point = _web.PointToClient(Cursor.Position);
-                    var scale = DeviceDpi / 96.0 * _web.ZoomFactor;
-                    tcs.SetResult(new FileDragResult(false, null, true, point.X / scale, point.Y / scale));
-                    return;
-                }
-                tcs.SetResult(new FileDragResult(data.Delivered, data.Error));
+                var data = new DraggedFiles(this, drag);
+                var source = new DragSource(this, data, PagePoint, drag.Moved);
+                DragImage.Attach(data, drag.Items.Count, DeviceDpi / 96f);
+                using (new KeepAnswering(() => data.Released))
+                    Marshal.ThrowExceptionForHR(DoDragDrop(data, source, (uint)DragDropEffects.Copy, out _));
+                data.Finish();
+                tcs.SetResult(source.DroppedInside is { } point ? new FileDragResult(true, point.X, point.Y) : new FileDragResult());
             }
             catch (Exception ex)
             {
-                tcs.TrySetResult(new FileDragResult(false, ex.Message));
+                tcs.TrySetException(ex);
             }
         });
         return tcs.Task;
     }
+
+    /// <summary>The mouse position in CSS pixels of the page.</summary>
+    private PointF PagePoint()
+    {
+        var point = _web.PointToClient(Cursor.Position);
+        var scale = (float)(DeviceDpi / 96.0 * _web.ZoomFactor);
+        return new PointF(point.X / scale, point.Y / scale);
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int DoDragDrop(IDataObject data, IDropSource source, uint allowed, out uint effect);
 }
 
-/// <summary>
-/// Offers "files" without having them yet: only when a program outside this window asks for them (Explorer, the desktop, a
-/// mail program) are they downloaded into a temporary folder and handed over. Over this window itself (the other pane) the
-/// page handles the drop as a normal transfer, so nothing is downloaded.
-/// </summary>
-internal sealed class LazyFileDrop : DataObject
+[ComImport, Guid("00000121-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IDropSource
 {
-    private readonly Form _owner;
-    private readonly Func<IReadOnlyList<string>> _materialize;
-    private string[]? _files;
+    [PreserveSig] int QueryContinueDrag(int escape, uint keys);
+    [PreserveSig] int GiveFeedback(uint effect);
+}
 
-    public LazyFileDrop(Form owner, Func<IReadOnlyList<string>> materialize)
+[ComImport, Guid("3D8B0590-F691-11d2-8EA9-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IDataObjectAsyncCapability
+{
+    void SetAsyncMode(int on);
+    void GetAsyncMode(out int on);
+    void StartOperation(IBindCtx? reserved);
+    void InOperation(out int running);
+    void EndOperation(int result, IBindCtx? reserved, uint effects);
+}
+
+internal sealed class DragSource : IDropSource
+{
+    private const int Ok = 0, Drop = 0x00040100, Cancel = 0x00040101, DefaultCursors = 0x00040102;
+    private const uint LeftButton = 1;
+
+    private readonly Form _window;
+    private readonly DraggedFiles _data;
+    private readonly Func<PointF> _point;
+    private readonly Action<double, double, bool> _moved;
+
+    public DragSource(Form window, DraggedFiles data, Func<PointF> point, Action<double, double, bool> moved)
     {
-        _owner = owner;
-        _materialize = materialize;
-        // announce the format only; the content is produced in GetData
-        SetData(DataFormats.FileDrop, false, Array.Empty<string>());
+        _window = window;
+        _data = data;
+        _point = point;
+        _moved = moved;
     }
 
-    /// <summary>
-    /// Since .NET 9 Windows Forms reads a DataObject from its own store and skips an overridden GetData, so other programs
-    /// would get the empty list. Inside a second DataObject the override is used.
-    /// </summary>
-    public DataObject ForDrag() => new(this);
+    public PointF? DroppedInside { get; private set; }
 
-    public bool Delivered => _files is { Length: > 0 };
-    public string? Error { get; private set; }
-
-#pragma warning disable CS0672, WFDEV005
-    public override object? GetData(string format, bool autoConvert)
-#pragma warning restore CS0672
+    public int QueryContinueDrag(int escape, uint keys)
     {
-        if (format != DataFormats.FileDrop) return base.GetData(format, autoConvert);
-#pragma warning restore WFDEV005
-        if (_files != null) return _files;
-        if (IsOver(_owner)) return Array.Empty<string>();
-        Cursor.Current = Cursors.WaitCursor;
-        try
+        if (escape != 0) return Cancel;
+        var inside = IsOver(_window);
+        var point = _point();
+        _moved(point.X, point.Y, inside);
+        if ((keys & LeftButton) != 0) return Ok;
+        if (inside)
         {
-            // The download runs in the background; meanwhile the window keeps handling messages (otherwise Windows calls
-            // it "not responding" after five seconds, and a big folder takes longer than that).
-            var download = Task.Run(() => _materialize().ToArray());
-            while (!download.IsCompleted)
-            {
-                Application.DoEvents();
-                Thread.Sleep(15);
-            }
-            _files = download.GetAwaiter().GetResult();
+            // back on this window: the page transfers the files itself
+            DroppedInside = point;
+            return Cancel;
         }
-        catch (Exception ex)
-        {
-            Error = (ex as AggregateException)?.InnerException?.Message ?? ex.Message;
-            _files = Array.Empty<string>();
-        }
-        return _files;
+        _data.Release(ProcessUnderMouse() == "explorer");
+        return Drop;
     }
 
-    /// <summary>true = the mouse is over this window (and not over a window on top of it).</summary>
-    public static bool IsOver(Form form)
+    public int GiveFeedback(uint effect)
+    {
+        if (!IsOver(_window)) return DefaultCursors;
+        Cursor.Current = Cursors.Default;
+        return Ok;
+    }
+
+    private static bool IsOver(Form form)
     {
         var hwnd = WindowFromPoint(Cursor.Position);
         return hwnd != IntPtr.Zero && GetAncestor(hwnd, GaRoot) == form.Handle;
     }
 
+    private static string? ProcessUnderMouse()
+    {
+        try
+        {
+            GetWindowThreadProcessId(WindowFromPoint(Cursor.Position), out var id);
+            using var process = Process.GetProcessById(id);
+            return process.ProcessName.ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private const uint GaRoot = 2;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int process);
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(Point point);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+}
+
+/// <summary>
+/// The dragged files as other programs see them. While the mouse moves they only get the names. The download starts when one
+/// of them asks after the drop. Explorer first asks several times while it stands still, and then once more in the background
+/// (<see cref="IDataObjectAsyncCapability"/>): only that last question starts the download. The calls come from other threads.
+/// </summary>
+internal sealed class DraggedFiles : IDataObject, IDataObjectAsyncCapability
+{
+    private const short CfHdrop = 15;
+    private const int NoSuchFormat = unchecked((int)0x80040064), NotSupported = unchecked((int)0x80040003), Failed = unchecked((int)0x80004005);
+
+    private readonly Form _window;
+    private readonly FileDrag _drag;
+    private readonly string? _folder;
+    private readonly string[] _paths;
+    private readonly List<(FORMATETC Format, STGMEDIUM Medium)> _extra = new();
+    private Task? _download;
+    private volatile bool _asked;
+    private volatile bool _async = true, _running, _started, _released, _inBackground;
+
+    public DraggedFiles(Form window, FileDrag drag)
+    {
+        _window = window;
+        _drag = drag;
+        if (drag.IsLocal) _paths = drag.Items.Select(i => i.Path).ToArray();
+        else
+        {
+            _folder = FileDrag.NewFolder();
+            _paths = drag.Items.Select(i => FileDrag.LocalPath(i, _folder)).ToArray();
+        }
+    }
+
+    ~DraggedFiles()
+    {
+        foreach (var (_, medium) in _extra)
+        {
+            var copy = medium;
+            ReleaseStgMedium(ref copy);
+        }
+    }
+
+    /// <summary>The mouse button was released over another program.</summary>
+    public bool Released => _released;
+
+    /// <param name="inBackground">The program will start an operation in the background before it needs the files.</param>
+    public void Release(bool inBackground)
+    {
+        _inBackground = inBackground;
+        _released = true;
+    }
+
+    /// <summary>The drop is over: tells the user if Explorer passed the files on without waiting for them (to a program icon, for example).</summary>
+    public void Finish()
+    {
+        if (_folder != null && _inBackground && _asked && !_started)
+            _drag.Fail("This target cannot take files directly from a server. Drop them into a folder first.");
+    }
+
+    public void GetData(ref FORMATETC format, out STGMEDIUM medium)
+    {
+        if (IsFiles(format))
+        {
+            if (_released) _asked = true;
+            if (_released && (_started || !_inBackground)) Download();
+            medium = new STGMEDIUM { tymed = TYMED.TYMED_HGLOBAL, unionmember = FileList(_paths) };
+            return;
+        }
+        lock (_extra)
+        {
+            var at = IndexOf(format);
+            if (at < 0) throw new COMException(null, NoSuchFormat);
+            var source = _extra[at].Medium;
+            Marshal.ThrowExceptionForHR(CopyStgMedium(ref source, out medium));
+        }
+    }
+
+    private void Download()
+    {
+        if (_folder == null) return;
+        lock (_paths) _download ??= Task.Run(() => _drag.DownloadAsync(_drag.Items, _folder));
+        ((IAsyncResult)_download).AsyncWaitHandle.WaitOne();
+        if (!_download.IsCompletedSuccessfully) throw new COMException(null, Failed);
+    }
+
+    private static bool IsFiles(FORMATETC format) => format.cfFormat == CfHdrop && (format.tymed & TYMED.TYMED_HGLOBAL) != 0;
+
+    private int IndexOf(FORMATETC format) =>
+        _extra.FindIndex(e => e.Format.cfFormat == format.cfFormat && e.Format.lindex == format.lindex && e.Format.dwAspect == format.dwAspect && (e.Format.tymed & format.tymed) != 0);
+
+    /// <summary>A CF_HDROP block: DROPFILES header and the paths, each ended by a zero, one more zero at the end.</summary>
+    private static IntPtr FileList(string[] paths)
+    {
+        const int header = 20;
+        var text = Encoding.Unicode.GetBytes(string.Concat(paths.Select(p => p + "\0")) + "\0");
+        var handle = GlobalAlloc(GmemMoveable | GmemZeroInit, (nuint)(header + text.Length));
+        if (handle == IntPtr.Zero) throw new OutOfMemoryException();
+        var memory = GlobalLock(handle);
+        Marshal.WriteInt32(memory, 0, header);
+        Marshal.WriteInt32(memory, 16, 1); // Unicode
+        Marshal.Copy(text, 0, memory + header, text.Length);
+        GlobalUnlock(handle);
+        return handle;
+    }
+
+    public int QueryGetData(ref FORMATETC format)
+    {
+        lock (_extra) return IsFiles(format) || IndexOf(format) >= 0 ? 0 : NoSuchFormat;
+    }
+
+    /// <summary>Windows stores the picture under the mouse and similar things here.</summary>
+    public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool release)
+    {
+        STGMEDIUM stored;
+        if (release) stored = medium;
+        else Marshal.ThrowExceptionForHR(CopyStgMedium(ref medium, out stored));
+        lock (_extra)
+        {
+            var at = IndexOf(format);
+            if (at >= 0)
+            {
+                var old = _extra[at].Medium;
+                ReleaseStgMedium(ref old);
+                _extra.RemoveAt(at);
+            }
+            _extra.Add((format, stored));
+        }
+    }
+
+    public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
+    {
+        if (direction != DATADIR.DATADIR_GET) throw new NotImplementedException();
+        var files = new FORMATETC { cfFormat = CfHdrop, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
+        FORMATETC[] formats;
+        lock (_extra) formats = _extra.Select(e => e.Format).Prepend(files).ToArray();
+        Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc((uint)formats.Length, formats, out var result));
+        return result;
+    }
+
+    public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => throw new COMException(null, NoSuchFormat);
+    public int GetCanonicalFormatEtc(ref FORMATETC format, out FORMATETC result)
+    {
+        result = format;
+        result.ptd = IntPtr.Zero;
+        return 0x00040130; // DATA_S_SAMEFORMATETC
+    }
+
+    public int DAdvise(ref FORMATETC format, ADVF flags, IAdviseSink sink, out int connection)
+    {
+        connection = 0;
+        return NotSupported;
+    }
+
+    public void DUnadvise(int connection) => throw new COMException(null, NotSupported);
+    public int EnumDAdvise(out IEnumSTATDATA? result)
+    {
+        result = null;
+        return NotSupported;
+    }
+
+    public void SetAsyncMode(int on) => _async = on != 0;
+    public void GetAsyncMode(out int on) => on = _async ? 1 : 0;
+    public void StartOperation(IBindCtx? reserved) => _running = _started = true;
+    public void InOperation(out int running) => running = _running ? 1 : 0;
+    public void EndOperation(int result, IBindCtx? reserved, uint effects) => _running = false;
+
+    private const uint GmemMoveable = 0x2, GmemZeroInit = 0x40;
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalAlloc(uint flags, nuint bytes);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalLock(IntPtr handle);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalUnlock(IntPtr handle);
+
+    [DllImport("ole32.dll")]
+    private static extern void ReleaseStgMedium(ref STGMEDIUM medium);
+
+    [DllImport("urlmon.dll")]
+    private static extern int CopyStgMedium(ref STGMEDIUM source, out STGMEDIUM copy);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHCreateStdEnumFmtEtc(uint count, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] FORMATETC[] formats, out IEnumFORMATETC result);
+}
+
+[ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IOleMessageFilter
+{
+    [PreserveSig] int HandleInComingCall(int type, IntPtr task, int ticks, IntPtr info);
+    [PreserveSig] int RetryRejectedCall(IntPtr task, int ticks, int type);
+    [PreserveSig] int MessagePending(IntPtr task, int ticks, int type);
+}
+
+/// <summary>
+/// A program that reads the files right in the drop keeps DoDragDrop waiting until they are downloaded. This lets the window
+/// handle its messages in the meantime.
+/// </summary>
+internal sealed class KeepAnswering : IOleMessageFilter, IDisposable
+{
+    private readonly Func<bool> _dropped;
+    private readonly IOleMessageFilter? _before;
+
+    public KeepAnswering(Func<bool> dropped)
+    {
+        _dropped = dropped;
+        CoRegisterMessageFilter(this, out _before);
+    }
+
+    public void Dispose() => CoRegisterMessageFilter(_before, out _);
+
+    public int HandleInComingCall(int type, IntPtr task, int ticks, IntPtr info) => 0; // handled
+    public int RetryRejectedCall(IntPtr task, int ticks, int type) => -1; // cancel
+
+    public int MessagePending(IntPtr task, int ticks, int type)
+    {
+        if (!_dropped()) return 2; // wait, default processing
+        Application.DoEvents();
+        return 1; // wait, already processed
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoRegisterMessageFilter(IOleMessageFilter? filter, out IOleMessageFilter? before);
+}
+
+/// <summary>The picture under the mouse: a sheet of paper, with the number of files if there are several.</summary>
+internal static class DragImage
+{
+    public static void Attach(IDataObject data, int count, float scale)
+    {
+        try
+        {
+            var size = (int)(48 * scale);
+            using var bitmap = Draw(size, count);
+            var image = new ShDragImage { Width = size, Height = size, OffsetX = size / 2, OffsetY = size / 2, Bitmap = bitmap.GetHbitmap(Color.FromArgb(0)), ColorKey = -1 };
+            var helper = (IDragSourceHelper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("4657278A-411B-11D2-839A-00C04FD918D0"))!)!;
+            if (helper.InitializeFromBitmap(ref image, data) < 0) DeleteObject(image.Bitmap);
+        }
+        catch (Exception ex) when (ex is COMException or ExternalException or InvalidCastException)
+        {
+            CrashLog.Write("No picture for the dragged files", ex);
+        }
+    }
+
+    private static Bitmap Draw(int size, int count)
+    {
+        var bitmap = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(bitmap);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        float u = size / 48f;
+        using var outline = new Pen(Color.FromArgb(120, 134, 156), 1.5f * u);
+        void Sheet(float x, float y)
+        {
+            using var path = new GraphicsPath();
+            path.AddPolygon(new PointF[] { new(x, y), new(x + 15 * u, y), new(x + 22 * u, y + 7 * u), new(x + 22 * u, y + 29 * u), new(x, y + 29 * u) });
+            g.FillPath(Brushes.White, path);
+            g.DrawPath(outline, path);
+        }
+        if (count > 1) Sheet(16 * u, 5 * u);
+        Sheet(11 * u, 9 * u);
+        if (count > 1)
+        {
+            using var blue = new SolidBrush(Color.FromArgb(26, 140, 255));
+            using var font = new Font("Segoe UI", 11 * u, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            var badge = new RectangleF(24 * u, 26 * u, 20 * u, 20 * u);
+            g.FillEllipse(blue, badge);
+            g.DrawString(count > 99 ? "99+" : count.ToString(), font, Brushes.White, badge, center);
+        }
+        return bitmap;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ShDragImage
+    {
+        public int Width, Height, OffsetX, OffsetY;
+        public IntPtr Bitmap;
+        public int ColorKey;
+    }
+
+    [ComImport, Guid("DE5BF786-477A-11D2-839D-00C04FD918D0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDragSourceHelper
+    {
+        [PreserveSig] int InitializeFromBitmap(ref ShDragImage image, IDataObject data);
+        [PreserveSig] int InitializeFromWindow(IntPtr window, ref Point point, IDataObject data);
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr handle);
 }

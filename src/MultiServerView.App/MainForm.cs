@@ -302,6 +302,15 @@ public sealed partial class MainForm : Form
     {
         if (!IsAllowedUiOrigin(e.Source, GetAllowedDevUrl())) return;
         var request = e.WebMessageAsJson;
+        if (e.AdditionalObjects is { Count: > 0 } objects)
+        {
+            // Files dropped on the page: only this message knows their paths
+            var paths = objects.OfType<CoreWebView2File>().Select(f => f.Path).Where(f => f.Length > 0).ToArray();
+            using var message = JsonDocument.Parse(request);
+            var answer = JsonSerializer.Serialize(new { id = message.RootElement.GetProperty("id"), result = new { paths } }, Json.Options);
+            _web.CoreWebView2.PostWebMessageAsJson(answer);
+            return;
+        }
         // Everything except receiving the message runs in the background (PBKDF2, SSH connect, HTTP, ...).
         var reply = await Task.Run(() => _bridge.HandleAsync(request));
         if (!IsDisposed && _web.CoreWebView2 != null) _web.CoreWebView2.PostWebMessageAsJson(reply);

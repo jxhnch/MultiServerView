@@ -34,7 +34,17 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 | `useVmStates.ts`, `useMcpScreens.ts` | Power state of VMs, screens operated by AI tools |
 | `useShortcuts.ts`, `useAutoLock.ts`, `useUpdateNotices.ts` | Keyboard, automatic lock, update messages |
 | `TabBar.tsx`, `HomeNav.tsx`, `SessionViews.tsx` | Tab bar, left menu, content of all open tabs |
+| `SftpView.tsx`, `SftpPane.tsx`, `useSftpPane.ts` | SFTP tab, one of its two panes, state of a pane |
+| `useFileDrag.tsx`, `dragArrange.ts` | Dragging files, dragging in general |
 | `appState.ts` | Shared types and constants |
+
+## Dragging files
+
+Inside the window the page drags on its own (`useFileDrag.tsx`), the same on every system. When the pointer leaves the window, `sftp.dragOut` continues with a drag of the system and reports the position with `sftp.dragMoved`; if the files are dropped back on the window, the page does the transfer. `FileDrag.cs` (Host) downloads the files.
+
+- Windows (`App/FileDrag.cs`): programs get the paths while the mouse moves, the download into a private temporary folder starts only after the drop. Explorer reads the paths several times while it stands still and then once more in the background (`IDataObjectAsyncCapability`, after `StartOperation`): only then the download starts. Other programs wait in the drop, `KeepAnswering` keeps this window alive meanwhile. Dropping server files on a program icon in Explorer therefore does not work, the transfer list says so.
+- macOS (`Linux/MacFileDrag.cs`): file promises, Finder names the target after the drop. The page never sees the button being released, so a release is sent to it at the end, otherwise it ignores the next press. Written against the Objective-C runtime, without another package.
+- Files dropped on the window: on Windows their paths come with the message of the page (`postMessageWithAdditionalObjects`), on macOS from the pasteboard of the drag. Linux has neither direction.
 
 ## Rules that must hold
 
@@ -50,7 +60,7 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 ## Tests
 
 - `dotnet test tests/MultiServerView.Core.Tests`. SSH tests are skipped without a local server, `scripts/test-sshd.sh` prepares one. The Check workflow runs them on Linux.
-- `multiserverview --selftest <folder>` tests the Linux and macOS host. `selftest.yml` runs the Windows window with real connections (started by hand).
+- `multiserverview --selftest <folder>` tests the Linux and macOS host. `selftest.yml` runs the Windows window with real connections and real mouse drags to and from Explorer (started by hand).
 - The Windows app also compiles on Linux: `dotnet build src/MultiServerView.App -p:EnableWindowsTargeting=true`.
 - The interface has a type check but no tests of its own.
 
