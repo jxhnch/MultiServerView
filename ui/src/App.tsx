@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HOME, panesOf, type PanelState, type Phase, type Section, type Tab, type Theme, type Toast } from './appState';
 import { api, isNative, onEvent } from './bridge';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
@@ -40,6 +40,7 @@ import { VmwareImportDialog } from './VmwareImport';
 export function App() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [vaultExists, setVaultExists] = useState(true);
+  const justStarted = useRef(true);
   const [servers, setServers] = useState<Server[]>([]);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [identities, setIdentities] = useState<Identity[]>([]);
@@ -157,6 +158,7 @@ export function App() {
     setStatuses({});
     setPanel(null);
     setActive(HOME);
+    justStarted.current = false;
     setVaultExists(true);
     setPhase('locked');
   }
@@ -336,7 +338,7 @@ export function App() {
   if (phase === 'locked')
     return (
       <div className={`fill ${themeClass}`}>
-        <Unlock exists={vaultExists} onDone={onUnlocked} onVaultInstalled={() => setVaultExists(true)} />
+        <Unlock exists={vaultExists} atStart={justStarted.current} onDone={onUnlocked} onVaultInstalled={() => setVaultExists(true)} />
         {toastsEl}
       </div>
     );
