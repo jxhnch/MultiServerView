@@ -629,7 +629,7 @@ public sealed partial class MainForm
             var logPath = CrashLog.FilePath();
             var before = File.Exists(logPath) ? File.ReadAllText(logPath).Length : 0;
             await Task.Delay(1500); // a few heartbeats first
-            Thread.Sleep(10500);    // the window thread does not answer for ten seconds
+            Thread.Sleep(12500);    // longer than the limit (8 s) plus the time between two checks (3 s)
             await Task.Delay(5000); // the watch thread writes "answers again"
             var added = File.Exists(logPath) ? File.ReadAllText(logPath)[before..] : "";
             Check("A window that stops answering is written to crash.log", added.Contains("has not answered for") && added.Contains("answers again"), added.Replace("\r", "").Replace("\n", " / "));
