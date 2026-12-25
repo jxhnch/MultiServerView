@@ -4,7 +4,8 @@ using Xunit;
 
 namespace MultiServerView.Core.Tests;
 
-/// <summary>Files dragged out of the window (see FileDrag).</summary>
+/// <summary>Files dragged out of the window (see FileDrag). Not at the same time as tests that close a bridge: that empties the same folder.</summary>
+[Collection("PrivateTemp")]
 public class FileDragTests
 {
     private sealed class Folder : IDisposable

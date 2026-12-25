@@ -11,6 +11,7 @@ using Xunit;
 
 namespace MultiServerView.Core.Tests;
 
+[Collection("PrivateTemp")]
 public sealed class McpGuardTests : IAsyncLifetime
 {
     private const string Master = "guard-test-password";
