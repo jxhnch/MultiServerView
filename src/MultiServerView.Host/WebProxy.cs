@@ -63,10 +63,11 @@ internal sealed class WebProxySession : IDisposable
     private const int MaxRewriteBytes = 12 * 1024 * 1024;
     private const int MaxReplayBytes = 8 * 1024 * 1024;
     private static readonly TimeSpan EntryTokenTtl = TimeSpan.FromSeconds(30);
-    private static readonly object LoopbackPoolGate = new();
-    private static readonly HashSet<string> UsedLoopbackIps = new(StringComparer.Ordinal);
-    private static readonly bool UseLoopbackPool = false;
-    private static readonly string[] LoopbackPool =Enumerable.Range(1, 32).Select(i => $"127.0.1.{i}").ToArray();
+
+    // The tab is shown in a frame of the app page (http://127.0.0.1:<port>). Another host (127.0.1.x) makes the frame cross-site:
+    // WebKit then neither stores nor sends the SameSite=Strict access cookie and every request is refused (MSV-COOKIE).
+    // Devices are kept apart by the per-device cookie prefix instead (WebRewriter.CookiePrefix).
+    private const string BindIp = "127.0.0.1";
 
     private static readonly HashSet<string> SkipRequest = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -93,8 +94,6 @@ internal sealed class WebProxySession : IDisposable
     private readonly Uri _realUri;
     private readonly string _cookieToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _entryTokens = new(StringComparer.Ordinal);
-    private readonly string _bindIp;
-    private readonly bool _ownsPooledIp;
     private readonly int _port;
     private readonly string _proxyOrigin;
     private readonly string _cookiePrefix;
@@ -136,31 +135,15 @@ internal sealed class WebProxySession : IDisposable
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, errors) => ValidateCertificate(certificate, errors);
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
 
-        (_bindIp, _ownsPooledIp) = AcquireBindIp();
-        var bindAddr = IPAddress.Parse(_bindIp);
         for (var attempt = 0; ; attempt++)
         {
-            var probe = new TcpListener(bindAddr, 0);
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            _port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
             try
             {
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-            catch (SocketException) when (_ownsPooledIp)
-            {
-                ReleaseBindIp(_bindIp, _ownsPooledIp);
-                _bindIp = "127.0.0.1";
-                _ownsPooledIp = false;
-                bindAddr = IPAddress.Loopback;
-                probe = new TcpListener(bindAddr, 0);
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-            try
-            {
-                _listener.Prefixes.Add($"http://{_bindIp}:{_port}/");
+                _listener.Prefixes.Add($"http://{BindIp}:{_port}/");
                 _listener.Start();
                 break;
             }
@@ -169,31 +152,8 @@ internal sealed class WebProxySession : IDisposable
                 _listener.Prefixes.Clear();
             }
         }
-        _proxyOrigin = $"http://{_bindIp}:{_port}";
+        _proxyOrigin = $"http://{BindIp}:{_port}";
         _ = Task.Run(AcceptLoop);
-    }
-
-    private static (string Ip, bool Pooled) AcquireBindIp()
-    {
-        // The tab is shown in a frame of the app page (http://127.0.0.1:<port>). Another host (127.0.1.x) makes the frame cross-site:
-        // WebKit then neither stores nor sends the SameSite=Strict access cookie and every request is refused (MSV-COOKIE).
-        // Devices are kept apart by the per-device cookie prefix instead (WebRewriter.CookiePrefix). The pool stays off until
-        // there is a way to keep the frame same-site.
-        if (!UseLoopbackPool) return ("127.0.0.1", false);
-        lock (LoopbackPoolGate)
-        {
-            foreach (var candidate in LoopbackPool)
-            {
-                if (UsedLoopbackIps.Add(candidate)) return (candidate, true);
-            }
-        }
-        return ("127.0.0.1", false);
-    }
-
-    private static void ReleaseBindIp(string ip, bool pooled)
-    {
-        if (!pooled) return;
-        lock (LoopbackPoolGate) UsedLoopbackIps.Remove(ip);
     }
 
     /// <summary>Address for the frame inside the app (uses a short-lived, single-use entry token).</summary>
@@ -231,7 +191,6 @@ internal sealed class WebProxySession : IDisposable
     {
         try { _cts.Cancel(); } catch (ObjectDisposedException) { /* already disposed */ }
         try { _listener.Close(); } catch (Exception) { /* already closed */ }
-        ReleaseBindIp(_bindIp, _ownsPooledIp);
         _entryTokens.Clear();
         _http.Dispose();
         _cts.Dispose();
@@ -291,7 +250,7 @@ internal sealed class WebProxySession : IDisposable
         {
             var request = ctx.Request;
             // Only requests for the exact local address (no DNS rebinding) and from this page itself (no other web site or opaque null origin).
-            if (request.Headers["Host"] != $"{_bindIp}:{_port}") { Refuse(ctx, "HOST", "the request did not use the local address of this tab"); return; }
+            if (request.Headers["Host"] != $"{BindIp}:{_port}") { Refuse(ctx, "HOST", "the request did not use the local address of this tab"); return; }
             var origin = request.Headers["Origin"];
             if (!string.IsNullOrEmpty(origin) && origin != _proxyOrigin) { Refuse(ctx, "ORIGIN", "the request came from another web page"); return; }
 

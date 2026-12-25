@@ -87,6 +87,8 @@ It is the same vault and UI, with these differences:
 
 ## macOS
 
+Needs macOS 12 or newer (Microsoft supports the bundled .NET 10 on macOS 15 and newer).
+
 Download the `.dmg` (or `.zip`) for your Mac from the Releases page: **arm64** for Apple Silicon (M1 and newer), **x64** for Intel. Open the `.dmg` and drag *MultiServerView* into *Applications*.
 
 The app is only ad-hoc signed, not notarized by Apple (that needs a paid developer account). The first time, macOS says it cannot verify the app. Start it once, then open *System Settings, Privacy & Security*, scroll down and click **Open Anyway** (macOS 15 and newer; on older versions a right click on the app, then Open, works too). Or run once in the Terminal:

@@ -6,8 +6,8 @@ Contributions are welcome: open an issue or a pull request. Please note the [lic
 
 ## Requirements
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Node.js 20+](https://nodejs.org)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [Node.js 24+](https://nodejs.org)
 
 ## Build
 
@@ -51,13 +51,13 @@ The tests also run on Linux and macOS:
 dotnet test tests/MultiServerView.Core.Tests
 ```
 
-The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to a folder with test keys and a local sshd listens on `127.0.0.1:2222` (user `msvtest`). Otherwise they do nothing.
+The SSH/SFTP/tunnel integration tests need a local sshd on `127.0.0.1:2222` and `MSV_SSH_TEST_DIR` pointing to the folder with the test keys. Without it they are reported as skipped. On a Linux test machine `sudo scripts/test-sshd.sh /tmp/sshtest $USER` prepares both (it creates the user `msvtest` with a known password, so only use it on a throwaway machine; the server listens on localhost only).
 
 ## Project layout
 
 | Folder | Contents |
 |---|---|
-| `src/MultiServerView.Core` | Vault and crypto, vault sources (folder, GitHub, Supabase), SSH/SFTP/tunnels (SSH.NET), VNC bridge, importers. Platform independent (.NET 8) |
+| `src/MultiServerView.Core` | Vault and crypto, vault sources (folder, GitHub, Supabase), SSH/SFTP/tunnels (SSH.NET), VNC bridge, importers. Platform independent (.NET 10) |
 | `src/MultiServerView.Host` | Shared host logic: bridge to the UI, automatic saving to the vault source, MCP service, web proxy |
 | `src/MultiServerView.App` | Windows app: WinForms window with WebView2, RDP hosting, DPAPI, self-test |
 | `src/MultiServerView.Linux` | Linux app (Photino) and its self-test |

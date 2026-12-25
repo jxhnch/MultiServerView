@@ -7,13 +7,11 @@ namespace MultiServerView.Core.Tests;
 /// <summary>Deleting or renaming a link must never touch what it points to (real local sshd, see SshIntegrationTests).</summary>
 public class SftpLinkSafetyIntegrationTests
 {
-    private static bool Enabled => Environment.GetEnvironmentVariable("MSV_SSH_TEST_DIR") != null;
     private static string Password => Environment.GetEnvironmentVariable("MSV_SSH_TEST_PASSWORD") ?? "testpw-123";
 
-    [Fact]
+    [SshFact]
     public async Task Delete_and_rename_act_on_the_link_not_on_its_target()
     {
-        if (!Enabled) return;
         using var sftp = new SftpSession(new ServerEntry { Name = "local", Host = "127.0.0.1", Port = 2222, Username = "msvtest", Password = Password }, null,
             (_, _, _) => HostKeyTrust.NewlyTrusted);
         await sftp.ConnectAsync();

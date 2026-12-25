@@ -128,9 +128,21 @@ internal sealed class McpAppTools : IMcpExtraTools
         var via = s.JumpHostId.Length > 0 ? $" through the jump host \"{_vault.Find(s.JumpHostId)?.Name}\"" : "";
         var port = s.Port > 0 ? s.Port : ServerEntry.DefaultPort(s.Protocol);
         var message = $"An AI tool wants to use the identity \"{identity.Name}\" (user {identity.Username}) for \"{s.Name}\" at {s.Host}:{port} ({s.Protocol.ToString().ToLowerInvariant()}){via}.\n\nThe saved password of this identity will be sent to that address.";
-        if (_confirm == null || !await _confirm($"identity|{s.IdentityId}|{s.Host}|{port}|{s.JumpHostId}", "Allow this login?", message))
-            throw new InvalidOperationException("The user did not allow using this identity for this address.");
+        await Confirm($"identity|{s.IdentityId}|{s.Host}|{port}|{s.JumpHostId}", "Allow this login?", message, "The user did not allow using this identity for this address.");
     }
+
+    private Task ConfirmRemoteForward(PortForwardEntry r) =>
+        Confirm($"forward|{r.ServerId}|{r.BindHost}|{r.BindPort}|{r.DestHost}|{r.DestPort}", "Open this port forwarding?",
+            $"An AI tool wants to start \"{r.Name}\". Port {r.BindPort} on \"{_vault.Find(r.ServerId)?.Name}\" will then lead to {r.DestHost}:{r.DestPort} as seen from this PC, so the server can reach into your network.",
+            "The user did not allow this port forwarding.");
+
+    private async Task Confirm(string key, string title, string message, string refused)
+    {
+        if (_confirm == null || !await _confirm(key, title, message)) throw new InvalidOperationException(refused);
+    }
+
+    private static bool TryName<T>(string text, out T value) where T : struct, Enum =>
+        Enum.TryParse(text, true, out value) && Enum.GetNames<T>().Contains(text.Trim(), StringComparer.OrdinalIgnoreCase);
 
     private static readonly string[] SecretArguments = ["password", "passphrase", "private_key", "content"];
 
@@ -139,11 +151,21 @@ internal sealed class McpAppTools : IMcpExtraTools
         if (_history == null || ReadOnlyTools.Contains(name) || name.StartsWith("screen_", StringComparison.Ordinal) || name is "terminal_key" or "terminal_read" or "terminal_close") return;
         var shown = new JsonObject();
         foreach (var (key, value) in args)
-            shown[key] = SecretArguments.Contains(key) ? "***" : value?.DeepClone();
+            shown[key] = SecretArguments.Contains(key) ? "***"
+                : key == "text" ? HistoryStore.TypedText(value?.ToString().Length ?? 0)
+                : HideSecrets(value);
         var text = $"{name} {shown.ToJsonString()}";
         if (text.Length > 500) text = text[..500] + "…";
-        _history.Record("AI tool", "mcp", error == null, error == null ? text : $"{text} — {error}");
+        _history.Record("AI tool", "mcp", error == null, error == null ? text : $"{text} — {LogSecrets.Hide(error)}");
     }
+
+    private static JsonNode? HideSecrets(JsonNode? value) => value switch
+    {
+        JsonValue v when v.TryGetValue<string>(out var s) => LogSecrets.Hide(s),
+        JsonArray items => new JsonArray(items.Select(HideSecrets).ToArray()),
+        JsonObject o => new JsonObject(o.Select(p => KeyValuePair.Create(p.Key, SecretArguments.Contains(p.Key) ? "***" : HideSecrets(p.Value)))),
+        _ => value?.DeepClone()
+    };
 
     // ------------------------------------------------------------------------------------------------ Registration
 
@@ -312,6 +334,7 @@ internal sealed class McpAppTools : IMcpExtraTools
             {
                 var r = _vault.ListForwards().FirstOrDefault(x => x.Id == Req(a, "rule") || x.Name.Equals(Req(a, "rule"), StringComparison.OrdinalIgnoreCase)) ?? throw new KeyNotFoundException("Rule not found.");
                 FindServer(r.ServerId); // not allowed when its host is outside the allowed workspaces
+                if (tool == "start_forward" && r.Type == ForwardType.Remote) await ConfirmRemoteForward(r);
                 await Call(method, new { id = r.Id });
                 return $"{past} {r.Name}.";
             });
@@ -320,7 +343,14 @@ internal sealed class McpAppTools : IMcpExtraTools
         Add("connection_history", "Recent connections (host, kind, time, success).", null, null, (_, _) => Call("history.list", new { }));
         Add("list_known_hosts", "List the trusted SSH host keys (fingerprints).", null, null, (_, _) => Call("knownhosts.list", new { }));
         Add("remove_known_host", "Forget a trusted SSH host key (for example after a server was reinstalled).", new() { ["id"] = P("string", "Entry id from list_known_hosts, usually host:port.") }, ["id"],
-            async (a, _) => { await Call("knownhosts.remove", new { id = Req(a, "id") }); return "Removed."; });
+            async (a, _) =>
+            {
+                var id = Req(a, "id");
+                await Confirm($"forget|{id}", "Forget this server key?", $"An AI tool wants to forget the trusted key of {id}.\n\nThe next connection then asks again whether you trust the server. Only allow it if the server was reinstalled or its key was changed on purpose.",
+                    "The user did not allow removing this server key.");
+                await Call("knownhosts.remove", new { id });
+                return "Removed.";
+            });
 
         // ------------------------------------------------------------ Files on servers (SFTP)
         Add("upload_file", "Upload files or folders from this PC to a folder on an SSH host.",
@@ -611,12 +641,12 @@ internal sealed class McpAppTools : IMcpExtraTools
         if (a.ContainsKey("name")) s.Name = Req(a, "name");
         if (a.ContainsKey("host")) s.Host = Req(a, "host");
         if (a.ContainsKey("protocol"))
-            s.Protocol = Enum.TryParse<Protocol>(Opt(a, "protocol"), true, out var proto) ? proto : throw new ArgumentException("protocol must be ssh, rdp, vnc, telnet, serial, winrm or teamviewer.");
+            s.Protocol = TryName<Protocol>(Opt(a, "protocol"), out var proto) ? proto : throw new ArgumentException("protocol must be ssh, rdp, vnc, telnet, serial, winrm or teamviewer.");
         if (a.ContainsKey("port")) s.Port = IntOr(a, "port", 0);
         else if (creating) s.Port = ServerEntry.DefaultPort(s.Protocol);
         if (a.ContainsKey("username")) s.Username = Opt(a, "username");
         if (a.ContainsKey("password")) s.Password = Opt(a, "password");
-        if (a.ContainsKey("auth")) s.Auth = Enum.TryParse<AuthMethod>(Opt(a, "auth"), true, out var auth) ? auth : throw new ArgumentException("auth must be password or key.");
+        if (a.ContainsKey("auth")) s.Auth = TryName<AuthMethod>(Opt(a, "auth"), out var auth) ? auth : throw new ArgumentException("auth must be password or key.");
         if (a.ContainsKey("key")) { s.KeyId = Opt(a, "key").Length == 0 ? "" : FindKey(Opt(a, "key")).Id; if (s.KeyId.Length > 0) s.Auth = AuthMethod.Key; }
         if (a.ContainsKey("jump_host")) s.JumpHostId = Opt(a, "jump_host").Length == 0 ? "" : FindServer(Opt(a, "jump_host")).Id;
         if (a.ContainsKey("identity"))
@@ -704,6 +734,7 @@ internal sealed class TerminalHub
         public string ServerId = "";
         public string Host = "";
         public readonly StringBuilder Pending = new();
+        public readonly Decoder Utf8 = Encoding.UTF8.GetDecoder();
         public bool Closed;
         public string? Reason;
         public DateTime LastData = DateTime.UtcNow;
@@ -713,6 +744,7 @@ internal sealed class TerminalHub
     private readonly Func<string, JsonElement, Task<object?>> _bridge;
     private readonly Func<string, bool> _isServerAllowed;
     private readonly Dictionary<string, Term> _terms = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, string), System.Reflection.PropertyInfo?> Properties = new();
     private static readonly Regex Ansi = new(@"\x1B\[[0-?]*[ -/]*[@-~]|\x1B\][^\x07\x1B]*(\x07|\x1B\\)|\x1B[()][0-9A-B]|\x1B[=>]", RegexOptions.Compiled);
 
     public TerminalHub(Func<string, JsonElement, Task<object?>> bridge, Action<Action<object>> subscribe, Func<string, bool> isServerAllowed)
@@ -724,20 +756,20 @@ internal sealed class TerminalHub
 
     private void OnEvent(object payload)
     {
-        JsonNode? node;
-        try { node = JsonSerializer.SerializeToNode(payload, Json.Options); }
-        catch (Exception) { return; }
-        var kind = node?["event"]?.GetValue<string>();
-        var id = node?["sessionId"]?.GetValue<string>();
+        var id = Text(payload, "sessionId");
         if (id == null || !id.StartsWith("mcp-term-", StringComparison.Ordinal)) return;
         Term? t;
         lock (_terms) _terms.TryGetValue(id, out t);
         if (t == null) return;
+        var kind = Text(payload, "event");
         lock (t.Gate)
         {
-            if (kind == "ssh.data" && node!["data"]?.GetValue<string>() is { } b64)
+            if (kind == "ssh.data" && Text(payload, "data") is { } b64)
             {
-                t.Pending.Append(Encoding.UTF8.GetString(Convert.FromBase64String(b64)));
+                // a character can be split over two chunks, so the decoder keeps its state
+                var bytes = Convert.FromBase64String(b64);
+                var chars = new char[t.Utf8.GetCharCount(bytes, false)];
+                t.Pending.Append(chars, 0, t.Utf8.GetChars(bytes, chars, false));
                 if (t.Pending.Length > MaxPendingChars)
                     t.Pending.Remove(0, t.Pending.Length - MaxPendingChars);
                 t.LastData = DateTime.UtcNow;
@@ -745,10 +777,14 @@ internal sealed class TerminalHub
             else if (kind == "ssh.closed")
             {
                 t.Closed = true;
-                t.Reason = node!["reason"]?.GetValue<string>();
+                t.Reason = Text(payload, "reason");
             }
         }
     }
+
+    /// <summary>Reads one property without serializing the event: this runs for every piece of output of every terminal.</summary>
+    private static string? Text(object payload, string name) =>
+        Properties.GetOrAdd((payload.GetType(), name), static k => k.Item1.GetProperty(k.Item2))?.GetValue(payload) as string;
 
     private Task<object?> Call(string method, object args) => _bridge(method, JsonSerializer.SerializeToElement(args, Json.Options));
 

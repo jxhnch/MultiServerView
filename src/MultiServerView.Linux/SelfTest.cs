@@ -134,12 +134,13 @@ internal static class SelfTest
             var added = await Tool("add_host", new { name = "mcp-host", host = "10.1.1.1", protocol = "rdp", username = "Administrator", password = "secret-pw-123", tags = new[] { "a", "b" } });
             Check("MCP tools: add_host works and does not echo the password", !added.IsError && added.Text.Contains("mcp-host") && added.Text.Contains("\"port\":3389") && !added.Text.Contains("secret-pw-123") && added.Text.Contains("hasPassword"), added.Text);
             var stored = (await Call("servers.list")).EnumerateArray().First(x => x.GetProperty("name").GetString() == "mcp-host");
-            Check("MCP tools: the password is saved in the vault", stored.GetProperty("password").GetString() == "secret-pw-123");
+            Check("MCP tools: the password is saved in the vault", !stored.TryGetProperty("password", out _) && stored.GetProperty("hasPassword").GetBoolean()
+                  && (await Call("servers.password", new { id = stored.GetProperty("id").GetString() })).GetProperty("password").GetString() == "secret-pw-123");
             var got = await Tool("get_host", new { host = "mcp-host" });
             Check("MCP tools: get_host hides the password", got.Text.Contains("\"hasPassword\":true") && !got.Text.Contains("secret-pw-123"));
             var upd = await Tool("update_host", new { target = "mcp-host", notes = "changed", workspace = "ws1" });
             Check("MCP tools: update_host keeps the other fields", upd.Text.Contains("changed") && upd.Text.Contains("ws1") && upd.Text.Contains("Administrator"));
-            Check("MCP tools: the password survives update_host", (await Call("servers.list")).EnumerateArray().First(x => x.GetProperty("name").GetString() == "mcp-host").GetProperty("password").GetString() == "secret-pw-123");
+            Check("MCP tools: the password survives update_host", (await Call("servers.password", new { id = stored.GetProperty("id").GetString() })).GetProperty("password").GetString() == "secret-pw-123");
             Check("MCP tools: delete_host", !(await Tool("delete_host", new { host = "mcp-host" })).IsError && !(await Call("servers.list")).EnumerateArray().Any(x => x.GetProperty("name").GetString() == "mcp-host"));
             var lf = Path.Combine(local, "mcp-note.txt");
             await Tool("local_write_file", new { path = lf, content = "hello from the AI" });

@@ -1,6 +1,6 @@
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { allScreens, getScreen, sleep, type ScreenHandle } from './mcpScreens';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getPlatform, isNative, onEvent, type VmAction, type VmState, type BulkLogin } from './bridge';
 import { vmInfo } from './vmInfo';
 import { emptyServer, isTerminalProtocol, type Identity, type KeyInfo, type Server, type SessionStatus, type SourceInfo, type SourceStatus } from './types';
@@ -17,8 +17,6 @@ import { SourceConflictDialog } from './SourceConflictDialog';
 import { McpPage } from './McpPage';
 import { ImportPage, type ImportKind } from './ImportPage';
 import { VmwareImportDialog } from './VmwareImport';
-import { TerminalView } from './TerminalView';
-import { VncView } from './VncView';
 import { WebView } from './WebView';
 import { RdpView } from './RdpView';
 import { SftpView } from './SftpView';
@@ -40,6 +38,10 @@ import { remoteKeysCaptured } from './rdpInput';
 import { readTextAuto } from './files';
 import { IconClock, IconClose, IconCloud, IconCode, IconDuplicate, IconFolder, IconForward, IconGrid, IconKey, IconLock, IconMoon, IconPlus, IconRefresh, IconServer, IconSettings, IconShield, IconSparkle, IconSun, IconUpload } from './Icons';
 import { askConfirm, ConfirmHost } from './Confirm';
+
+const loadTerminal = () => import('./TerminalView');
+const TerminalView = lazy(() => loadTerminal().then((m) => ({ default: m.TerminalView })));
+const VncView = lazy(() => import('./VncView').then((m) => ({ default: m.VncView })));
 
 const readLocal = (key: string, fallback: string) => {
   try {
@@ -189,6 +191,7 @@ export function App() {
           if (e.state !== 'conflict') setConflictHidden(false);
         } else if (e.event === 'mcp.status') setMcpRunning(e.running);
         else if (e.event === 'vault.changed') void refresh();
+        else if (e.event === 'sftp.externalLost') toast(`The last change to "${e.name}" could not be uploaded: ${e.error} Your copy is in ${e.folder}`, 'error', 30000);
         else if (e.event === 'confirm.request')
           void askConfirm(e.message, { title: e.title, confirmLabel: e.confirm, danger: true }).then((ok) => api.confirmReply(e.requestId, ok));
       }),
@@ -725,8 +728,8 @@ export function App() {
   }, [overlayOpen, phase]);
 
   // ---------------------------------------------------------------- Save / delete / import
-  const save = useCallback(async (s: Server): Promise<Server> => {
-    const saved = await api.serversSave(s);
+  const save = useCallback(async (s: Server, copyPasswordFrom?: string): Promise<Server> => {
+    const saved = await api.serversSave(s, copyPasswordFrom);
     setServers((prev) => (prev.some((x) => x.id === saved.id) ? prev.map((x) => (x.id === saved.id ? saved : x)) : [...prev, saved]));
     setPanel((p) => (p ? { ...p, server: saved } : p));
     return saved;
@@ -914,7 +917,7 @@ export function App() {
 
   async function duplicateHost(s: Server) {
     try {
-      await save({ ...s, id: '', name: `${s.name} (copy)`, lastUsed: null, favorite: false });
+      await save({ ...s, id: '', name: `${s.name} (copy)`, lastUsed: null, favorite: false }, s.id);
       toast('Host duplicated');
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -1301,7 +1304,7 @@ export function App() {
               <SessionCloseContext.Provider value={() => closeTab(t.id)}>
               {t.kind === 'sftp' && <SftpView {...common} servers={servers} />}
               {t.kind === 'session' && isTerminalProtocol(s.protocol) && <TerminalSlot nodes={terminals.current} id={t.id} />}
-              {t.kind === 'session' && s.protocol === 'vnc' && <VncView {...common} />}
+              {t.kind === 'session' && s.protocol === 'vnc' && <Suspense fallback={null}><VncView {...common} /></Suspense>}
               {t.kind === 'session' && s.protocol === 'rdp' && <RdpView {...common} />}
               {t.kind === 'session' && s.protocol === 'web' && (
                 <WebView
@@ -1332,29 +1335,31 @@ export function App() {
                   id: pane.id,
                   content: (
                     <SessionCloseContext.Provider value={() => closeTab(t.id)}>
-                      <TerminalView
-                        tabId={pane.id}
-                        server={s}
-                        active={active === t.id}
-                        reconnectKey={pane.reconnectKey}
-                        onStatus={setStatus}
-                        onReconnect={() =>
-                          inSplit
-                            ? setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, panes: x.panes!.map((p) => (p.id === pane.id ? { ...p, reconnectKey: p.reconnectKey + 1 } : p)) } : x)))
-                            : reconnect(t.id)
-                        }
-                        onDuplicate={() => duplicate(t.id)}
-                        onEdit={() => openPanel(s)}
-                        onOpenSftp={() => void open(s, false, 'sftp')}
-                        onManageSnippets={() => goTo('snippets')}
-                        bare={inSplit}
-                        place={t.id}
-                        registerSender={(fn) => (fn ? senders.current.set(pane.id, fn) : senders.current.delete(pane.id))}
-                        onUserInput={(data) => {
-                          if (!inSplit || !t.broadcast) return;
-                          for (const other of t.panes ?? []) if (other.id !== pane.id) senders.current.get(other.id)?.(data);
-                        }}
-                      />
+                      <Suspense fallback={null}>
+                        <TerminalView
+                          tabId={pane.id}
+                          server={s}
+                          active={active === t.id}
+                          reconnectKey={pane.reconnectKey}
+                          onStatus={setStatus}
+                          onReconnect={() =>
+                            inSplit
+                              ? setTabs((prev) => prev.map((x) => (x.id === t.id ? { ...x, panes: x.panes!.map((p) => (p.id === pane.id ? { ...p, reconnectKey: p.reconnectKey + 1 } : p)) } : x)))
+                              : reconnect(t.id)
+                          }
+                          onDuplicate={() => duplicate(t.id)}
+                          onEdit={() => openPanel(s)}
+                          onOpenSftp={() => void open(s, false, 'sftp')}
+                          onManageSnippets={() => goTo('snippets')}
+                          bare={inSplit}
+                          place={t.id}
+                          registerSender={(fn) => (fn ? senders.current.set(pane.id, fn) : senders.current.delete(pane.id))}
+                          onUserInput={(data) => {
+                            if (!inSplit || !t.broadcast) return;
+                            for (const other of t.panes ?? []) if (other.id !== pane.id) senders.current.get(other.id)?.(data);
+                          }}
+                        />
+                      </Suspense>
                     </SessionCloseContext.Provider>
                   ),
                 },

@@ -235,7 +235,7 @@ public sealed class McpService : IMcpBackend, IDisposable
         if (server.Protocol == Protocol.Winrm)
         {
             // Windows server without SSH: the command is PowerShell
-            return await AuditAsync(server, $"run_command (WinRM): {Snip(command, 300)}", async () =>
+            return await AuditAsync(server, $"run_command (WinRM): {Snip(LogSecrets.Hide(command), 300)}", async () =>
             {
                 if (server.Username.Length == 0 || server.Password.Length == 0) throw new InvalidOperationException("This WinRM host needs a user name and a saved password.");
                 using var winrm = new MultiServerView.Core.Windows.WinRmClient(server.Host, server.Port, server.Username, server.Password, _check);
@@ -243,7 +243,7 @@ public sealed class McpService : IMcpBackend, IDisposable
                 return new McpExecResult(res.StdOut, res.StdErr, res.ExitCode, res.TimedOut);
             });
         }
-        return await AuditAsync(server, $"run_command: {Snip(command, 300)}", () => _sshPool.ExecuteAsync(
+        return await AuditAsync(server, $"run_command: {Snip(LogSecrets.Hide(command), 300)}", () => _sshPool.ExecuteAsync(
             server.Id,
             token => SshExecSession.ConnectAsync(server, key, _check, _jumps, token),
             s => s.IsConnected,
@@ -323,7 +323,7 @@ public sealed class McpService : IMcpBackend, IDisposable
         }
         catch (Exception ex)
         {
-            if (hid != null) _history!.End(hid, false, $"{action} — {ex.Message}");
+            if (hid != null) _history!.End(hid, false, $"{action} — {LogSecrets.Hide(ex.Message)}");
             throw;
         }
     }

@@ -19,6 +19,11 @@ public sealed partial class MainForm
     private int _smokeId;
     private readonly List<(string Name, bool Ok, string Detail)> _checks = new();
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern nuint GlobalSize(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GlobalLock(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GlobalUnlock(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("ole32.dll")] private static extern void ReleaseStgMedium(ref System.Runtime.InteropServices.ComTypes.STGMEDIUM medium);
+
     private void Check(string name, bool ok, string detail = "")
     {
         _checks.Add((name, ok, detail));
@@ -443,6 +448,31 @@ public sealed partial class MainForm
                 Check("OS detection: Windows server is recognized", OsDetector.Parse(raw ?? "") == "windows", "detected: '" + OsDetector.Parse(raw ?? "") + "'");
             }
 
+            // Dragging out: another program (Explorer) must get the files, not the empty announcement
+            using (var other = new Form())
+            {
+                _ = other.Handle;
+                var dragged = Path.Combine(_smokeDir!, "dragged.txt");
+                var asked = 0;
+                var drop = new LazyFileDrop(other, () => { asked++; return new[] { dragged }; });
+                var native = (System.Runtime.InteropServices.ComTypes.IDataObject)drop.ForDrag();
+                var hdrop = new System.Runtime.InteropServices.ComTypes.FORMATETC
+                {
+                    cfFormat = 15, // CF_HDROP
+                    dwAspect = System.Runtime.InteropServices.ComTypes.DVASPECT.DVASPECT_CONTENT,
+                    lindex = -1,
+                    tymed = System.Runtime.InteropServices.ComTypes.TYMED.TYMED_HGLOBAL
+                };
+                Check("Drag out: asking for the format does not download", native.QueryGetData(ref hdrop) == 0 && asked == 0);
+                native.GetData(ref hdrop, out var medium);
+                var bytes = new byte[(int)GlobalSize(medium.unionmember)];
+                var pointer = GlobalLock(medium.unionmember);
+                System.Runtime.InteropServices.Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                GlobalUnlock(medium.unionmember);
+                ReleaseStgMedium(ref medium);
+                Check("Drag out: other programs get the files", asked == 1 && System.Text.Encoding.Unicode.GetString(bytes).Contains("dragged.txt"), $"asked {asked}, {bytes.Length} bytes");
+            }
+
             // SFTP + local file system on Windows
             var home = (await Call("sftp.open", new { sessionId = "smoke-sftp-1", serverId = id })).GetProperty("home").GetString()!;
             Check("SFTP: connected", home.StartsWith('/'), "Home: " + home);
@@ -698,7 +728,7 @@ public sealed partial class MainForm
             var logPath = CrashLog.FilePath();
             var before = File.Exists(logPath) ? File.ReadAllText(logPath).Length : 0;
             await Task.Delay(1500); // a few heartbeats first
-            Thread.Sleep(10500);    // the window thread does not answer for ten seconds
+            Thread.Sleep(12500);    // longer than the limit (8 s) plus the time between two checks (3 s)
             await Task.Delay(5000); // the watch thread writes "answers again"
             var added = File.Exists(logPath) ? File.ReadAllText(logPath)[before..] : "";
             Check("A window that stops answering is written to crash.log", added.Contains("has not answered for") && added.Contains("answers again"), added.Replace("\r", "").Replace("\n", " / "));
