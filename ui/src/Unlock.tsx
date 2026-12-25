@@ -3,7 +3,7 @@ import { api, type DeviceUnlock } from './bridge';
 import { IconCloud, IconServer } from './Icons';
 import { TitleStrip } from './WindowControls';
 
-export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; onDone: () => void; onVaultInstalled: () => void }) {
+export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: boolean; atStart: boolean; onDone: () => void; onVaultInstalled: () => void }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [error, setError] = useState('');
@@ -12,16 +12,27 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
   const [device, setDevice] = useState<DeviceUnlock | null>(null);
   const deviceButton = useRef<HTMLButtonElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
+  const asked = useRef(false);
 
   useEffect(() => {
     if (exists) api.deviceStatus().then(setDevice, () => setDevice(null));
   }, [exists]);
 
   useEffect(() => {
-    if (device?.ready && !passwordField.current?.value) deviceButton.current?.focus();
+    if (!device?.ready) return;
+    if (!passwordField.current?.value) deviceButton.current?.focus();
+    // Asks by itself once: at the start right away, after locking only when the person comes back to the window.
+    const ask = () => {
+      if (!asked.current && !passwordField.current?.value) void unlockWithDevice();
+    };
+    if (atStart) ask();
+    else window.addEventListener('focus', ask);
+    return () => window.removeEventListener('focus', ask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device]);
 
   async function unlockWithDevice() {
+    asked.current = true;
     setError('');
     setBusy(true);
     try {

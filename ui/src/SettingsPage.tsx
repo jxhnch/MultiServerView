@@ -81,7 +81,7 @@ function DeviceUnlockRow({ toast }: { toast: (msg: string, kind?: 'ok' | 'error'
       title={`Unlock with ${device.name}`}
       hint={
         usable
-          ? `Opens the vault with ${gesture}. Anyone who can unlock this device that way can open the vault too. After a restart the master password is needed once.`
+          ? `Asks for ${gesture} when the app starts. Anyone who can unlock this device that way can open the vault too. After a restart the master password is needed once.`
           : `${device.name} is not available or not set up on this device.`
       }
     >
