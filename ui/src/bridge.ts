@@ -571,6 +571,14 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (devUrl) return { url: devUrl, username: '', password: '' };
       return onlyNative('VNC');
     }
+    case 'scrcpy.open': {
+      // Like msv-dev-vnc-url
+      const devUrl = localStorage.getItem('msv-dev-scrcpy-url');
+      if (devUrl) return { url: devUrl };
+      return onlyNative('The live screen');
+    }
+    case 'scrcpy.close':
+      return null;
     case 'web.open':
       return onlyNative('The integrated browser');
     case 'web.openExternal':
@@ -1090,6 +1098,8 @@ export const api = {
 
   vncOpen: (serverId: string, sessionId: string) => call<{ url: string; username: string; password: string }>('vnc.open', { serverId, sessionId }),
   vncClose: (sessionId: string) => call<void>('vnc.close', { sessionId }),
+  scrcpyOpen: (serverId: string, sessionId: string) => call<{ url: string }>('scrcpy.open', { serverId, sessionId }),
+  scrcpyClose: (sessionId: string) => call<void>('scrcpy.close', { sessionId }),
   webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
   webLayout: (sessionId: string, bounds: Rect, visible: boolean) => call<void>('web.layout', { sessionId, ...bounds, visible }),
   webCommand: (sessionId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'go' | 'external', url = '') =>

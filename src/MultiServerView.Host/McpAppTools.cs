@@ -24,6 +24,7 @@ internal sealed class McpAppTools : IMcpExtraTools
     private readonly TerminalHub _terminals;
     private readonly ScreenHub _screens;
     private readonly AndroidService _android;
+    private readonly Func<string, string?> _androidHostOfScreen;
     private readonly Dictionary<string, (McpToolDef Def, Run Run)> _tools = new(StringComparer.Ordinal);
 
     // The MCP server can be switched to read-only and limited to some workspaces (settings, AI tools).
@@ -55,13 +56,14 @@ internal sealed class McpAppTools : IMcpExtraTools
     private bool Visible(string name) =>
         _tools.ContainsKey(name) && (!_readOnly() || ReadOnlyTools.Contains(name)) && (!_workspaceLimited() || !GlobalTools.Contains(name));
 
-    public McpAppTools(VaultStore vault, Func<string, JsonElement, Task<object?>> bridge, Action<Action<object>> subscribeEvents, ScreenHub screens, AndroidService android,
+    public McpAppTools(VaultStore vault, Func<string, JsonElement, Task<object?>> bridge, Action<Action<object>> subscribeEvents, ScreenHub screens, AndroidService android, Func<string, string?> androidHostOfScreen,
         Func<bool>? readOnly = null, Func<string, bool>? workspaceAllowed = null, Func<bool>? workspaceLimited = null)
     {
         _vault = vault;
         _dataDir = Path.GetFullPath(Path.GetDirectoryName(vault.FilePath) ?? "");
         _screens = screens;
         _android = android;
+        _androidHostOfScreen = androidHostOfScreen;
         _readOnly = readOnly ?? (() => false);
         _workspaceAllowed = workspaceAllowed ?? (_ => true);
         _workspaceLimited = workspaceLimited ?? (() => false);
@@ -384,24 +386,25 @@ internal sealed class McpAppTools : IMcpExtraTools
             async (a, ct) => await _terminals.ReadAsync(Req(a, "terminal"), Math.Clamp(IntOr(a, "wait_ms", 800), 0, 30_000), Math.Clamp(IntOr(a, "max_chars", 20_000), 100, 200_000), ct));
         Add("terminal_close", "Close an open terminal.", new() { ["terminal"] = P("string", "Terminal id.") }, ["terminal"], async (a, _) => await _terminals.CloseAsync(Req(a, "terminal")));
         Add("list_terminals", "List the terminals opened through MCP.", null, null, (_, _) => Task.FromResult<object?>(_terminals.List()));
-        // ------------------------------------------------------------ Remote screens (RDP, VNC): see and operate like the user
+        // ------------------------------------------------------------ Remote screens (RDP, VNC, Android): see and operate like the user
         const string ScreenDoc = "Screen id from screen_open or screen_list.";
         JsonObject Screen() => P("string", ScreenDoc);
         JsonObject Xy(string what) => new() { ["x"] = P("integer", $"{what}: x in remote screen pixels (0 = left edge)."), ["y"] = P("integer", $"{what}: y in remote screen pixels (0 = top edge).") };
         JsonObject Follow() => P("boolean", "Return a screenshot after the action (default false).");
 
-        Add("screen_open", "Open a remote desktop (RDP or VNC host) in a tab of the MultiServerView window and wait until it is connected. The window must be open and unlocked. Returns a screen id.",
+        Add("screen_open", "Open a remote desktop (RDP or VNC host) or the live screen of an Android host in a tab of the MultiServerView window and wait until it is connected. The window must be open and unlocked. Returns a screen id. For Android this is only needed when the user wants to watch or when text has characters outside a US keyboard: android_screenshot, android_ui and android_tap work without a tab, and their coordinates are NOT those of screen_* (the live picture can be smaller).",
             new() { ["host"] = Host() }, ["host"], async (a, ct) =>
             {
                 var server = FindServer(Req(a, "host"));
-                if (server.Protocol is not (Protocol.Rdp or Protocol.Vnc)) throw new InvalidOperationException($"\"{server.Name}\" is a {server.Protocol} host. Screens work for RDP and VNC hosts.");
+                if (server.Protocol is not (Protocol.Rdp or Protocol.Vnc or Protocol.Android)) throw new InvalidOperationException($"\"{server.Name}\" is a {server.Protocol} host. Screens work for RDP, VNC and Android hosts.");
+                AndroidService.EnsureAiAccess(server);
                 return await _screens.RequestAsync("open", new { serverId = server.Id }, TimeSpan.FromSeconds(60), ct);
             });
         Add("screen_list", "List the remote screens that are open in the window (id, host, kind, size, state).", null, null,
             async (_, ct) => await _screens.RequestAsync("list", new { }, TimeSpan.FromSeconds(15), ct));
         Add("screen_screenshot", "Take a screenshot of a remote screen. Coordinates for the other screen tools refer to this picture (its size is given in the text).",
             new() { ["screen"] = Screen() }, ["screen"], async (a, ct) => await Shot(a, 0, ct));
-        Add("screen_click", "Click on a remote screen.", Merge(new JsonObject { ["screen"] = Screen(), ["button"] = P("string", "left (default), right or middle."), ["double"] = P("boolean", "Double click."), ["screenshot"] = Follow() }, Xy("Where")), ["screen", "x", "y"],
+        Add("screen_click", "Click on a remote screen. On Android: left = tap, right = Back, middle = Home.", Merge(new JsonObject { ["screen"] = Screen(), ["button"] = P("string", "left (default), right or middle."), ["double"] = P("boolean", "Double click."), ["screenshot"] = Follow() }, Xy("Where")), ["screen", "x", "y"],
             async (a, ct) => await Act(a, "click", new { x = IntOr(a, "x", 0), y = IntOr(a, "y", 0), button = Opt(a, "button").Length > 0 ? Opt(a, "button") : "left", @double = Flag(a, "double") }, ct));
         Add("screen_move", "Move the mouse pointer on a remote screen (for hover menus and tooltips).", Merge(new JsonObject { ["screen"] = Screen(), ["screenshot"] = Follow() }, Xy("Where")), ["screen", "x", "y"],
             async (a, ct) => await Act(a, "move", new { x = IntOr(a, "x", 0), y = IntOr(a, "y", 0) }, ct));
@@ -414,11 +417,11 @@ internal sealed class McpAppTools : IMcpExtraTools
         Add("screen_type", "Type text on a remote screen (into the focused field). Click the field first. If the text does not arrive (some servers ignore unicode input), try method=keys.",
             new() { ["screen"] = Screen(), ["text"] = P("string", "Text to type."), ["method"] = P("string", "unicode (default, independent of the keyboard layout) or keys (key presses for a US keyboard layout; works with every server)."), ["screenshot"] = Follow() }, ["screen", "text"],
             async (a, ct) => await Act(a, "type", new { text = Opt(a, "text"), method = Opt(a, "method").Length > 0 ? Opt(a, "method") : "unicode" }, ct));
-        Add("screen_key", "Press a key or a shortcut on a remote screen, e.g. enter, tab, esc, f5, ctrl+c, alt+tab, win+r, ctrl+alt+delete (several keys separated by spaces are pressed one after the other).",
+        Add("screen_key", "Press a key or a shortcut on a remote screen, e.g. enter, tab, esc, f5, ctrl+c, alt+tab, win+r, ctrl+alt+delete (several keys separated by spaces are pressed one after the other). On Android also back, home, recents, power, volume_up, volume_down, menu.",
             new() { ["screen"] = Screen(), ["keys"] = P("string", "Key or shortcut."), ["screenshot"] = Follow() }, ["screen", "keys"],
             async (a, ct) => await Act(a, "key", new { keys = Req(a, "keys") }, ct));
         Add("screen_close", "Close a remote screen tab.", new() { ["screen"] = Screen() }, ["screen"],
-            async (a, ct) => await _screens.RequestAsync("close", new { screen = Req(a, "screen") }, TimeSpan.FromSeconds(15), ct));
+            async (a, ct) => await OnScreen(a, "close", new { screen = Req(a, "screen") }, TimeSpan.FromSeconds(15), ct));
 
         RegisterAndroid();
     }
@@ -551,10 +554,13 @@ internal sealed class McpAppTools : IMcpExtraTools
         return full.Length <= root.Length ? full : full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
+    private Task<JsonElement> OnScreen(JsonObject a, string op, object args, TimeSpan timeout, CancellationToken ct) =>
+        _android.OnScreenAsync(_androidHostOfScreen(Req(a, "screen")), "screen_" + op, () => _screens.RequestAsync(op, args, timeout, ct));
+
     private async Task<object?> Shot(JsonObject a, int waitMs, CancellationToken ct)
     {
         if (waitMs > 0) await Task.Delay(waitMs, ct);
-        var r = await _screens.RequestAsync("screenshot", new { screen = Req(a, "screen") }, TimeSpan.FromSeconds(30), ct);
+        var r = await OnScreen(a, "screenshot", new { screen = Req(a, "screen") }, TimeSpan.FromSeconds(30), ct);
         var png = r.GetProperty("png").GetString() ?? "";
         return new McpToolOutput($"Screenshot {r.GetProperty("width").GetInt32()}x{r.GetProperty("height").GetInt32()} pixels. Coordinates for clicks refer to this picture.", [new McpImage(png, "image/png")]);
     }
@@ -564,7 +570,7 @@ internal sealed class McpAppTools : IMcpExtraTools
     {
         var payload = JsonSerializer.SerializeToNode(args, Json.Options)!.AsObject();
         payload["screen"] = Req(a, "screen");
-        await _screens.RequestAsync(op, payload, TimeSpan.FromSeconds(60), ct);
+        await OnScreen(a, op, payload, TimeSpan.FromSeconds(60), ct);
         return Flag(a, "screenshot") ? await Shot(a, 400, ct) : "Done. Take a screenshot to see the result.";
     }
 

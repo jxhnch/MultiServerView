@@ -62,7 +62,7 @@ The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to
 | `src/MultiServerView.App` | Windows app: WinForms window with WebView2, RDP hosting, DPAPI, self-test |
 | `src/MultiServerView.Linux` | Linux app (Photino) and its self-test |
 | `src/MultiServerView.Cli` | The `msv` command line tool |
-| `ui/` | Interface in React and TypeScript (Vite), with xterm.js and noVNC |
+| `ui/` | Interface in React and TypeScript (Vite), with xterm.js, noVNC and a small scrcpy client (`scrcpy.ts`). The matching scrcpy server is embedded in Core, see [its README](../src/MultiServerView.Core/Android/scrcpy/README.md) |
 | `tests/` | xUnit tests |
 | `installer/` | Inno Setup script for the Windows installer |
 | `packaging/linux/` | Linux packages and `PKGBUILD` |

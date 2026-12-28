@@ -19,7 +19,7 @@ public sealed class WebSocketTcpProxy : IDisposable
 
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cts = new();
-    private readonly ConcurrentDictionary<string, (string host, int port, DateTime expires)> _tokens = new();
+    private readonly ConcurrentDictionary<string, (Func<CancellationToken, Task<Stream>> open, DateTime expires)> _tokens = new();
     private readonly ConcurrentDictionary<Guid, WebSocket> _activeSockets = new();
     private Task? _acceptLoop;
 
@@ -44,11 +44,27 @@ public sealed class WebSocketTcpProxy : IDisposable
     }
 
     /// <summary>Registers a target and returns the WebSocket URL (usable once, valid for 30 s).</summary>
-    public string Register(string host, int port)
+    public string Register(string host, int port) => Register(async ct =>
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(host, port, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    });
+
+    /// <summary>The same for any stream; it is opened when the interface connects and disposed when that connection ends.</summary>
+    public string Register(Func<CancellationToken, Task<Stream>> open)
     {
         Start();
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
-        _tokens[token] = (host, port, DateTime.UtcNow.AddSeconds(30));
+        _tokens[token] = (open, DateTime.UtcNow.AddSeconds(30));
         foreach (var (key, value) in _tokens)
             if (value.expires < DateTime.UtcNow) _tokens.TryRemove(key, out _);
         return $"ws://127.0.0.1:{Port}/{token}";
@@ -115,10 +131,10 @@ public sealed class WebSocketTcpProxy : IDisposable
                 return;
             }
 
-            using var remote = new TcpClient { NoDelay = true };
+            Stream opened;
             try
             {
-                await remote.ConnectAsync(target.host, target.port, _cts.Token);
+                opened = await target.open(_cts.Token);
             }
             catch (Exception)
             {
@@ -126,6 +142,7 @@ public sealed class WebSocketTcpProxy : IDisposable
                 return;
             }
 
+            await using var remote = opened;
             var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(wsKey + WsGuid)));
             var response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                            $"Sec-WebSocket-Accept: {accept}\r\n" +
@@ -143,7 +160,7 @@ public sealed class WebSocketTcpProxy : IDisposable
             _activeSockets[sockId] = ws;
             try
             {
-                await Pump(ws, remote.GetStream(), _cts.Token);
+                await Pump(ws, remote, _cts.Token);
             }
             finally
             {
@@ -156,7 +173,7 @@ public sealed class WebSocketTcpProxy : IDisposable
         }
     }
 
-    private static async Task Pump(WebSocket ws, NetworkStream tcp, CancellationToken ct)
+    private static async Task Pump(WebSocket ws, Stream tcp, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
 

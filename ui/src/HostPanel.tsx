@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from './bridge';
-import { IconClose, IconEye, IconCheck, IconFolder } from './Icons';
+import { IconClose, IconEye, IconCheck, IconFolder, IconMonitor } from './Icons';
 import { HostTile } from './HostTile';
 import { DEFAULT_PORT, PROTOCOL_LABEL, type Identity, type KeyInfo, type Protocol, type Server } from './types';
 import { askConfirm } from './Confirm';
@@ -32,6 +32,7 @@ export function HostPanel({
   onSave,
   onConnect,
   onSftp,
+  onScreen,
   onDelete,
   onClose,
   onGoToKeys,
@@ -47,6 +48,7 @@ export function HostPanel({
   onSave: (s: Server) => Promise<Server>;
   onConnect: (s: Server) => Promise<void>;
   onSftp: (s: Server) => Promise<void>;
+  onScreen: (s: Server) => Promise<void>;
   onDelete: (s: Server) => Promise<void>;
   onClose: () => void;
   onGoToKeys: () => void;
@@ -94,7 +96,7 @@ export function HostPanel({
     return '';
   }
 
-  async function run(action: 'save' | 'connect' | 'sftp') {
+  async function run(action: 'save' | 'connect' | 'sftp' | 'screen') {
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -106,6 +108,7 @@ export function HostPanel({
       const data = build();
       if (action === 'connect') await onConnect(data);
       else if (action === 'sftp') await onSftp(data);
+      else if (action === 'screen') await onScreen(data);
       else {
         await onSave(data);
         toast('Saved');
@@ -357,6 +360,11 @@ export function HostPanel({
           {s.protocol === 'ssh' && (
             <button type="button" className="big" title="Manage files of this host" disabled={busy} onClick={() => void run('sftp')}>
               <IconFolder size={16} /> SFTP
+            </button>
+          )}
+          {s.protocol === 'android' && (
+            <button type="button" className="big" title="See and operate the screen of this device" disabled={busy} onClick={() => void run('screen')}>
+              <IconMonitor size={16} /> Screen
             </button>
           )}
         </div>

@@ -1,8 +1,8 @@
 import type { SessionStatus } from './types';
 
 /**
- * Remote screens (RDP in a canvas, VNC) that an AI tool can look at and operate through the MCP server.
- * RdpWebView and VncView register a handle for their tab; App answers the "mcp.screen" requests of the host with it.
+ * Remote screens (RDP in a canvas, VNC, Android) that an AI tool can look at and operate through the MCP server.
+ * RdpWebView, VncView and AndroidView register a handle for their tab; App answers the "mcp.screen" requests of the host with it.
  */
 
 export type MouseButton = 'left' | 'right' | 'middle';
@@ -10,7 +10,7 @@ export type MouseButton = 'left' | 'right' | 'middle';
 export interface ScreenHandle {
   /** Tab id. */
   id: string;
-  kind: 'rdp' | 'vnc';
+  kind: 'rdp' | 'vnc' | 'android';
   serverId: string;
   name: string;
   state(): SessionStatus;

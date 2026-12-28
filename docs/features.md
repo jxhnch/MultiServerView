@@ -25,6 +25,7 @@
 
 **Android.** The shell of an Android device in a terminal tab, through `adb`. Needs the Android SDK platform tools on this PC (Windows: `winget install Google.PlatformTools`, Linux: package `adb` or `android-tools`); they are looked for in the usual folders and in `ANDROID_HOME`.
 
+- **Live screen:** *Screen* in the host details (or *Open live screen* in the context menu) shows the device in a tab, with the server of [scrcpy](https://github.com/Genymobile/scrcpy) that comes with the app. The mouse is the finger, the wheel scrolls, the right button is Back, the middle one Home, and you can type right away. `Ctrl+V` pastes the clipboard of this PC; characters without a key (umlauts, emoji) also go through the clipboard of the device. No sound. While the tab is open, a small program runs on the device; nothing stays installed. On Xiaomi devices, input needs *USB debugging (Security settings)* in the developer options.
 - USB and emulators: serial number as address, port 0. The host details list the connected devices.
 - Wi-Fi: address and port of *Wireless debugging*, after pairing once with the 6-digit code (also in the host details).
 - Jump hosts can be used for network devices.

@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.desktop text eol=lf
 PKGBUILD text eol=lf
+src/MultiServerView.Core/Android/scrcpy/scrcpy-server-* binary

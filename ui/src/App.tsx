@@ -17,6 +17,7 @@ import { McpPage } from './McpPage';
 import { ImportPage, type ImportKind } from './ImportPage';
 import { VmwareImportDialog } from './VmwareImport';
 import { TerminalView } from './TerminalView';
+import { AndroidView } from './AndroidView';
 import { VncView } from './VncView';
 import { WebView } from './WebView';
 import { RdpView } from './RdpView';
@@ -34,7 +35,7 @@ import { pointerDrag, useFlip } from './dragArrange';
 import { HostsPage, sectionKey } from './HostsPage';
 import { effectiveTheme, getUiSettings, onTheme, setUiSettings } from './uiSettings';
 import { readTextAuto } from './files';
-import { IconClock, IconClose, IconCloud, IconCode, IconDuplicate, IconFolder, IconForward, IconGrid, IconKey, IconLock, IconMoon, IconPlus, IconRefresh, IconServer, IconSettings, IconShield, IconSparkle, IconSun, IconUpload } from './Icons';
+import { IconClock, IconClose, IconCloud, IconCode, IconDuplicate, IconFolder, IconForward, IconGrid, IconKey, IconLock, IconMonitor, IconMoon, IconPlus, IconRefresh, IconServer, IconSettings, IconShield, IconSparkle, IconSun, IconUpload } from './Icons';
 import { askConfirm, ConfirmHost } from './Confirm';
 
 const readLocal = (key: string, fallback: string) => {
@@ -58,7 +59,8 @@ type Theme = 'light' | 'dark';
 interface Tab {
   id: string;
   serverId: string;
-  kind: 'session' | 'sftp' | 'split';
+  /** screen = live screen of an Android host, whose session is the shell. */
+  kind: 'session' | 'sftp' | 'screen' | 'split';
   panes?: SplitPane[];
   /** Split view: typing goes to all panes. */
   broadcast?: boolean;
@@ -225,7 +227,7 @@ export function App() {
   }, []);
 
   const open = useCallback(
-    async (s: Server, forceNew = false, kind: 'session' | 'sftp' = 'session') => {
+    async (s: Server, forceNew = false, kind: 'session' | 'sftp' | 'screen' = 'session') => {
       setPaletteOpen(false);
       setPanel(null);
       setQuery('');
@@ -273,8 +275,8 @@ export function App() {
   );
 
   // ---------------------------------------------------------------- AI tools (MCP) operating remote screens
-  const mcpDeps = useRef({ open, serversById: byId, setActive, closeTab, active, tabs });
-  mcpDeps.current = { open, serversById: byId, setActive, closeTab, active, tabs };
+  const mcpDeps = useRef({ open, serversById: byId, setActive, closeTab, active, tabs, statuses });
+  mcpDeps.current = { open, serversById: byId, setActive, closeTab, active, tabs, statuses };
   useEffect(() => {
     const describe = (h: ScreenHandle) => ({ screen: h.id, host: h.name, kind: h.kind, state: h.state(), ...(h.size() ?? {}) });
     const run = async (op: string, args: Record<string, unknown>): Promise<unknown> => {
@@ -293,11 +295,21 @@ export function App() {
           throw new Error('RDP screens can only be operated by AI tools in the Linux app for now (Windows uses the native RDP control). VNC hosts work on both systems; for RDP use terminals or files on the server instead.');
         const found = () => allScreens().find((h) => h.serverId === server.id && h.state() === 'connected');
         if (!found()) {
-          await d.open(server, false, 'session');
+          const kind = server.protocol === 'android' ? 'screen' : 'session';
+          const tabState = (state: SessionStatus[]) => {
+            const { tabs, statuses } = mcpDeps.current;
+            return tabs.find((t) => t.serverId === server.id && t.kind === kind && state.includes(statuses[t.id]));
+          };
+          // a tab whose connection ended would only come to the front: connect it again
+          const dead = tabState(['closed', 'error']);
+          await d.open(server, false, kind);
+          if (dead) {
+            setTabs((prev) => prev.map((t) => (t.id === dead.id ? { ...t, reconnectKey: t.reconnectKey + 1 } : t)));
+            await sleep(300);
+          }
           const deadline = Date.now() + 55000;
           while (!found() && Date.now() < deadline) {
-            const failed = allScreens().find((h) => h.serverId === server.id && h.state() === 'error');
-            if (failed) throw new Error('The connection to ' + server.name + ' failed. Look at the tab in the window for the reason.');
+            if (tabState(['error'])) throw new Error('The connection to ' + server.name + ' failed. Look at the tab in the window for the reason.');
             await sleep(300);
           }
         }
@@ -711,6 +723,11 @@ export function App() {
     await open(saved, false, 'sftp');
   }
 
+  async function screenFromPanel(draft: Server) {
+    const saved = await save(draft);
+    await open(saved, false, 'screen');
+  }
+
   /** Removes the hosts from the list and closes their tabs (also single panes of the split view). */
   function dropHosts(ids: Set<string>) {
     setServers((prev) => prev.filter((x) => !ids.has(x.id)));
@@ -946,6 +963,7 @@ export function App() {
       onSave={save}
       onConnect={connectFromPanel}
       onSftp={sftpFromPanel}
+      onScreen={screenFromPanel}
       onDelete={remove}
       onClose={() => setPanel(null)}
       onGoToKeys={() => goTo('keys')}
@@ -1035,6 +1053,11 @@ export function App() {
               {t.kind === 'sftp' && (
                 <span className="tab-kind">
                   <IconFolder size={11} /> SFTP
+                </span>
+              )}
+              {t.kind === 'screen' && (
+                <span className="tab-kind">
+                  <IconMonitor size={11} /> Screen
                 </span>
               )}
               <span className={`status-dot ${st}`} />
@@ -1155,6 +1178,7 @@ export function App() {
                   onSelect={openPanel}
                   onConnect={(s, forceNew) => void open(s, forceNew)}
                   onSftp={(s) => void open(s, false, 'sftp')}
+                  onScreen={(s) => void open(s, false, 'screen')}
                   onFav={(s) => void toggleFav(s)}
                   onDuplicateHost={(s) => void duplicateHost(s)}
                   onDelete={(s) => void deleteHost(s)}
@@ -1246,6 +1270,7 @@ export function App() {
             <div key={t.id} className={'view' + (active === t.id ? ' on' : '')}>
               <SessionCloseContext.Provider value={() => closeTab(t.id)}>
               {t.kind === 'sftp' && <SftpView {...common} servers={servers} />}
+              {t.kind === 'screen' && <AndroidView {...common} />}
               {t.kind === 'session' && isTerminalProtocol(s.protocol) && <TerminalSlot nodes={terminals.current} id={t.id} />}
               {t.kind === 'session' && s.protocol === 'vnc' && <VncView {...common} />}
               {t.kind === 'session' && s.protocol === 'rdp' && <RdpView {...common} />}
@@ -1268,7 +1293,7 @@ export function App() {
         <TerminalPool
           nodes={terminals.current}
           items={tabs.flatMap((t) => {
-            if (t.kind === 'sftp') return [];
+            if (t.kind === 'sftp' || t.kind === 'screen') return [];
             return panesOf(t).flatMap((pane) => {
               const s = byId.get(pane.serverId);
               if (!s || !isTerminalProtocol(s.protocol)) return [];

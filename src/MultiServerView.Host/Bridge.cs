@@ -49,6 +49,14 @@ public sealed class Bridge : IDisposable
     private readonly ConcurrentDictionary<string, string> _webExternal = new();
     private readonly McpService _mcp;
     private readonly AndroidService _android;
+    private readonly ConcurrentDictionary<string, AndroidScreen> _androidScreens = new(); // tab id -> live screen
+
+    private sealed class AndroidScreen(string serverId)
+    {
+        public string ServerId { get; } = serverId;
+        public CancellationTokenSource Stop { get; } = new();
+        public ScrcpySession? Session { get; set; }
+    }
     private readonly List<Action<object>> _eventTaps = new();
     private readonly ScreenHub _screens;
     private (UpdateInfo Info, DateTimeOffset At)? _cachedUpdate;
@@ -83,7 +91,7 @@ public sealed class Bridge : IDisposable
             return result;
         }
         _android = new AndroidService(vault, CheckHost, Jumps, history);
-        var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens, _android,
+        var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens, _android, id => _androidScreens.TryGetValue(id, out var s) ? s.ServerId : null,
             () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited);
         _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }),
             () => { tools.CloseAllTerminals(); _android.Invalidate(); }, _android);
@@ -405,6 +413,13 @@ public sealed class Bridge : IDisposable
 
             case "vnc.close":
                 CloseTunnel(Str(p, "sessionId"));
+                return null;
+
+            // ---------------------------------------------------------- Android: live screen
+            case "scrcpy.open":
+                return new { url = await OpenAndroidScreenAsync(Str(p, "sessionId"), Str(p, "serverId")) };
+            case "scrcpy.close":
+                CloseAndroidScreen(Str(p, "sessionId"));
                 return null;
 
             // ---------------------------------------------------------- Web (integrated browser)
@@ -1214,6 +1229,44 @@ public sealed class Bridge : IDisposable
         });
     }
 
+    private async Task<string> OpenAndroidScreenAsync(string sessionId, string serverId)
+    {
+        CloseAndroidScreen(sessionId); // reconnect with the same id
+        var server = _vault.FindResolved(serverId) ?? throw new KeyNotFoundException("Server not found.");
+        if (server.Protocol != Protocol.Android) throw new InvalidOperationException("The live screen works only for Android hosts.");
+        var screen = new AndroidScreen(server.Id);
+        _androidScreens[sessionId] = screen;
+        var hid = _history.Begin(server, "android");
+        try
+        {
+            var session = await ScrcpySession.OpenAsync(Adb.Require(), server, Jumps, CheckHost, screen.Stop.Token);
+            lock (screen)
+            {
+                if (!screen.Stop.IsCancellationRequested) screen.Session = session;
+            }
+            if (screen.Session == null)
+            {
+                session.Dispose(); // the tab was closed meanwhile
+                throw new OperationCanceledException();
+            }
+            _history.End(hid, true, "Live screen");
+            return _vncProxy.Register(_ => Task.FromResult(session.Stream));
+        }
+        catch (Exception ex)
+        {
+            _androidScreens.TryRemove(new KeyValuePair<string, AndroidScreen>(sessionId, screen));
+            _history.End(hid, false, Friendly(ex));
+            throw;
+        }
+    }
+
+    private void CloseAndroidScreen(string sessionId)
+    {
+        if (!_androidScreens.TryRemove(sessionId, out var screen)) return;
+        lock (screen) screen.Stop.Cancel();
+        screen.Session?.Dispose();
+    }
+
     private async Task OpenShellAsync(string sessionId, string shellId, uint cols, uint rows)
     {
         CloseSsh(sessionId); // reconnect with the same id
@@ -1824,6 +1877,7 @@ public sealed class Bridge : IDisposable
         _rdp.CloseAll();
         _rdpWeb?.CloseAll();
         _vncProxy.CloseAll();
+        foreach (var id in _androidScreens.Keys.ToList()) CloseAndroidScreen(id);
         foreach (var tid in _tunnels.Keys.ToList()) CloseTunnel(tid);
         _forwards.StopAll();
         _mcp.InvalidateConnections();

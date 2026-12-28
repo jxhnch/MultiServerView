@@ -58,7 +58,7 @@ MultiServerView is a desktop app for people who jump between many machines: home
 | **Telnet and serial** | For switches, routers and consoles (`COM3`, `/dev/ttyUSB0`) |
 | **Web** | Open firewall, router, Proxmox or printer pages in a tab, with the saved login filled in |
 | **WinRM** | PowerShell on Windows servers without SSH *(experimental)* |
-| **Android** | Shell of a phone, tablet or emulator through adb (USB or Wi-Fi), also for AI tools *(needs the Android platform tools)* |
+| **Android** | Shell and live screen (scrcpy) of a phone, tablet or emulator through adb (USB or Wi-Fi), also for AI tools *(needs the Android platform tools)* |
 | **TeamViewer** | Save partner IDs as hosts and start the installed client |
 
 ### Work
