@@ -22,7 +22,7 @@ The app keeps an encrypted copy of the vault file for each of the last 7 days it
 
 ## Windows Hello and Touch ID
 
-*Settings → Security → Unlock with Windows Hello* (on the Mac *Unlock with Touch ID*) opens the vault with your face, fingerprint or Windows PIN. It is off until you turn it on, and applies to this device only. The master password always keeps working.
+*Settings → Security → Unlock with Windows Hello* (on the Mac *Unlock with Touch ID*) opens the vault with your face, fingerprint or Windows PIN. It is off until you turn it on, and applies to this device only. If the device supports it, the app asks once after you have unlocked with the master password. The master password always keeps working.
 
 - **The app asks by itself** when it starts, and after a lock as soon as you come back to its window. If you cancel, it does not ask again: use the button or the master password.
 - **After a restart you enter the master password once** (on Windows also after signing out). From then on the gesture is enough, also after the automatic lock or after closing the app.

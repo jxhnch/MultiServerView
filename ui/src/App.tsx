@@ -19,6 +19,7 @@ import { clearLastValues } from './snippetVars';
 import { SnippetsPage } from './SnippetsPage';
 import { SourceConflictDialog } from './SourceConflictDialog';
 import { SourcePage } from './SourcePage';
+import { offerDeviceUnlock } from './offerDeviceUnlock';
 import { RestoreTabs } from './RestoreTabs';
 import type { SplitPane } from './SplitView';
 import { TabBar, type TabMenu } from './TabBar';
@@ -41,6 +42,7 @@ export function App() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [vaultExists, setVaultExists] = useState(true);
   const justStarted = useRef(true);
+  const unlockedWithPassword = useRef(false);
   const [servers, setServers] = useState<Server[]>([]);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [identities, setIdentities] = useState<Identity[]>([]);
@@ -144,10 +146,17 @@ export function App() {
     [refresh],
   );
 
-  async function onUnlocked() {
+  async function onUnlocked(withPassword: boolean) {
     await refresh();
+    unlockedWithPassword.current = withPassword;
     setPhase('ready');
   }
+
+  useEffect(() => {
+    if (phase !== 'ready' || !unlockedWithPassword.current) return;
+    unlockedWithPassword.current = false;
+    void offerDeviceUnlock(toast);
+  }, [phase, toast]);
 
   async function lock() {
     await api.vaultLock();

@@ -31,10 +31,12 @@ export interface UiSettings {
   restoreTabs: 'ask' | 'always' | 'never';
   /** Mac: Cmd shortcuts for the app (Cmd+K, Cmd+W, Cmd+1...9, ...). */
   macShortcuts: boolean;
+  /** The question whether to turn on Windows Hello or Touch ID was answered. It is asked only once. */
+  deviceUnlockAsked: boolean;
 }
 
 const KEY = 'msv-ui';
-const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, sshAutoReconnect: true, restoreTabs: 'ask', macShortcuts: true };
+const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, sshAutoReconnect: true, restoreTabs: 'ask', macShortcuts: true, deviceUnlockAsked: false };
 let current: UiSettings = load();
 const listeners = new Set<(s: UiSettings) => void>();
 

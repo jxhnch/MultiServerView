@@ -34,6 +34,8 @@ Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with
 
 The keychain is not an option on macOS: without an Apple developer signature it refuses entries with Touch ID (error -34018). The Swift library is built by `build-app.sh`, so Touch ID is only offered in the packaged app.
 
+`Unlock.tsx` asks for the gesture by itself at the start, `offerDeviceUnlock.ts` asks once after an unlock with the master password whether to turn it on (`deviceUnlockAsked` in the interface settings).
+
 ## How the interface is built
 
 `ui/src/App.tsx` holds the shared state and puts the parts together:
