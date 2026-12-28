@@ -431,7 +431,7 @@ public sealed class VaultStore
             var wanted = ids.ToHashSet();
             foreach (var s in data.Servers.Where(s => wanted.Contains(s.Id)))
             {
-                var fits = login.Mode == BulkLogin.ByKey ? s.Protocol == Protocol.Ssh : s.Protocol != Protocol.Serial;
+                var fits = login.Mode == BulkLogin.ByKey ? s.Protocol == Protocol.Ssh : s.Protocol is not (Protocol.Serial or Protocol.Android);
                 if (!fits)
                 {
                     skipped++;

@@ -4,8 +4,9 @@ import { IconClose, IconEye, IconCheck, IconFolder } from './Icons';
 import { HostTile } from './HostTile';
 import { DEFAULT_PORT, PROTOCOL_LABEL, type Identity, type KeyInfo, type Protocol, type Server } from './types';
 import { askConfirm } from './Confirm';
+import { AndroidCard } from './AndroidCard';
 
-const PROTOCOLS: Protocol[] = ['ssh', 'rdp', 'vnc', 'web', 'winrm', 'telnet', 'serial', 'teamviewer'];
+const PROTOCOLS: Protocol[] = ['ssh', 'rdp', 'vnc', 'web', 'winrm', 'telnet', 'serial', 'android', 'teamviewer'];
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -164,7 +165,7 @@ export function HostPanel({
               onChange={(e) => set('host', e.target.value)}
               list={s.protocol === 'serial' ? 'serial-ports' : undefined}
               placeholder={
-                s.protocol === 'teamviewer' ? 'TeamViewer ID, e.g. 123 456 789' : s.protocol === 'web' ? 'firewall.lan or https://192.168.1.1:8443' : s.protocol === 'serial' ? 'COM3 or /dev/ttyUSB0' : '192.168.1.10 or server.example.com'
+                s.protocol === 'teamviewer' ? 'TeamViewer ID, e.g. 123 456 789' : s.protocol === 'web' ? 'firewall.lan or https://192.168.1.1:8443' : s.protocol === 'serial' ? 'COM3 or /dev/ttyUSB0' : s.protocol === 'android' ? 'Serial number or 192.168.1.20' : '192.168.1.10 or server.example.com'
               }
             />
             <datalist id="serial-ports">
@@ -210,7 +211,7 @@ export function HostPanel({
           <div className="port-row">
             {s.protocol === 'serial' ? 'Speed' : PROTOCOL_LABEL[s.protocol] + ' on'}
             <input type="number" value={s.port} onChange={(e) => set('port', Number(e.target.value))} />
-            {s.protocol === 'serial' ? 'baud (8 data bits, no parity, 1 stop bit)' : 'Port'}
+            {s.protocol === 'serial' ? 'baud (8 data bits, no parity, 1 stop bit)' : s.protocol === 'android' ? 'Port (0 = USB)' : 'Port'}
           </div>
           {s.protocol === 'winrm' && (
             <p className="hint">
@@ -226,7 +227,16 @@ export function HostPanel({
         </div>
         )}
 
-        {s.protocol !== 'serial' && s.protocol !== 'teamviewer' && (
+        {s.protocol === 'android' && (
+          <AndroidCard
+            aiAccess={s.aiAccess ?? false}
+            onAiAccess={(on) => set('aiAccess', on)}
+            onPick={(host, port, model) => setS((prev) => ({ ...prev, host, port, name: prev.name || model }))}
+            toast={toast}
+          />
+        )}
+
+        {s.protocol !== 'serial' && s.protocol !== 'teamviewer' && s.protocol !== 'android' && (
         <div className="group-card">
           <h3>Wake-on-LAN</h3>
           <label className="field">
@@ -237,7 +247,7 @@ export function HostPanel({
         </div>
         )}
 
-        {(s.protocol === 'ssh' || s.protocol === 'rdp' || s.protocol === 'vnc' || s.protocol === 'web') && (
+        {(s.protocol === 'ssh' || s.protocol === 'rdp' || s.protocol === 'vnc' || s.protocol === 'web' || (s.protocol === 'android' && (s.port > 0 || s.jumpHostId !== ''))) && (
         <div className="group-card">
           <h3>Connection</h3>
           <Field label="Via jump host">
@@ -256,7 +266,7 @@ export function HostPanel({
         </div>
         )}
 
-        {s.protocol !== 'telnet' && s.protocol !== 'serial' && (
+        {s.protocol !== 'telnet' && s.protocol !== 'serial' && s.protocol !== 'android' && (
         <div className="group-card">
           <h3>Credentials</h3>
           {identities.length > 0 && (

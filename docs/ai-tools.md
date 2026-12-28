@@ -16,10 +16,19 @@ An optional MCP server lets AI tools use the app the way you do. It is **off by 
 |---|---|
 | **Servers** | Run commands; read, write, upload, download, rename and delete files and change their permissions over SSH/SFTP; work in interactive terminals (sudo, top, editors, installers) |
 | **Without SSH** | Telnet and serial consoles (switches, routers), and PowerShell on Windows servers through WinRM |
+| **Android devices** | Screenshots, a list of the texts and buttons on the screen, taps, swipes, typing and keys, open, install and remove apps, copy files, read the system log, shell commands. Works without an open tab |
 | **Virtual machines** | See the power state of Proxmox and VMware hosts and start, shut down, restart, suspend or force-stop them |
 | **Remote desktops** | See and operate VNC screens (and RDP screens in the Linux app): screenshots, clicks, drag, scroll, typing and shortcuts |
 | **Management** | Add, change and delete hosts, generate and install SSH keys, manage snippets, identities and port forwards |
 | **This PC** | List, read, write and move files (deleting goes to the recycle bin) |
+
+## Android
+
+1. Save the device as an **Android** host and connect once, so the device accepts this PC.
+2. Switch on **Allow AI tools to use this device** in the host details.
+3. Ask your AI tool, for example: *"Open the settings on Pixel 8 and tell me the Android version."*
+
+Limits: `adb` types only the characters of a US keyboard. Apps can block screenshots (the picture is black then). Text fields for passwords are listed without their content, but a screenshot shows what is visible on the device.
 
 ## Security
 
@@ -29,6 +38,7 @@ An optional MCP server lets AI tools use the app the way you do. It is **off by 
 - It listens on `127.0.0.1` only and needs the token shown on the **AI tools** page.
 - Saved passwords and private keys are never shown to the AI.
 - Every connection it makes appears under **Logs**.
+- An Android device is off for AI tools until you switch on *Allow AI tools to use this device* in its host details. The AI cannot switch it on, and it goes off when the AI changes the address of the host.
 
 If you want it to do less:
 

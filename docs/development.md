@@ -51,7 +51,7 @@ The tests also run on Linux and macOS:
 dotnet test tests/MultiServerView.Core.Tests
 ```
 
-The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to a folder with test keys and a local sshd listens on `127.0.0.1:2222` (user `msvtest`). Otherwise they do nothing.
+The SSH/SFTP/tunnel integration tests only run when `MSV_SSH_TEST_DIR` points to a folder with test keys and a local sshd listens on `127.0.0.1:2222` (user `msvtest`). Otherwise they do nothing. The Android test does the same with `MSV_ADB_TEST_SERIAL` (it operates the device: use an emulator, e.g. `emulator-5554`).
 
 ## Project layout
 

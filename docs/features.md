@@ -23,6 +23,13 @@
 
 **WinRM (experimental).** A PowerShell prompt on a Windows server without SSH. HTTPS is recommended.
 
+**Android.** The shell of an Android device in a terminal tab, through `adb`. Needs the Android SDK platform tools on this PC (Windows: `winget install Google.PlatformTools`, Linux: package `adb` or `android-tools`); they are looked for in the usual folders and in `ANDROID_HOME`.
+
+- USB and emulators: serial number as address, port 0. The host details list the connected devices.
+- Wi-Fi: address and port of *Wireless debugging*, after pairing once with the 6-digit code (also in the host details).
+- Jump hosts can be used for network devices.
+- AI tools can see and operate a device only if you allow it in its host details, see [AI tools](ai-tools.md).
+
 **Web hosts (integrated browser).** Open the web page of a firewall, router, Proxmox or printer in a tab.
 
 - On Windows it is a real browser (WebView2 with a private profile): pages look as usual, with back, forward, reload and an address bar. On Linux the page is shown through a local proxy.

@@ -23,8 +23,8 @@ export function BulkLoginDialog({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
-  // An SSH key only works for SSH hosts; nothing can be set on a serial port. The others stay as they are.
-  const fits = hosts.filter((s) => (mode === 'key' ? s.protocol === 'ssh' : s.protocol !== 'serial')).length;
+  // An SSH key only works for SSH hosts; nothing can be set on a serial port or an Android device. The others stay as they are.
+  const fits = hosts.filter((s) => (mode === 'key' ? s.protocol === 'ssh' : s.protocol !== 'serial' && s.protocol !== 'android')).length;
   const complete = mode === 'key' ? !!keyId : mode === 'identity' ? !!identityId : !!(username.trim() || password);
   const ready = complete && fits > 0;
 
@@ -102,7 +102,7 @@ export function BulkLoginDialog({
         )}
         <p className="muted small">
           Applies to {fits} of {hosts.length}
-          {fits < hosts.length ? (mode === 'key' ? ' (only SSH hosts can use a key)' : ' (serial hosts have no login)') : ''}.
+          {fits < hosts.length ? (mode === 'key' ? ' (only SSH hosts can use a key)' : ' (serial and Android hosts have no login)') : ''}.
           {mode !== 'identity' ? ' An identity assigned to these hosts is removed.' : ''}
         </p>
         <div className="actions">

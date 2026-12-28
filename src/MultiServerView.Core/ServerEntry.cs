@@ -22,7 +22,13 @@ public enum Protocol
     /// A web page of a device (firewall, router, Proxmox ...) in a tab, with the saved login filled in.
     /// Host = name or full address (https://fw.lan:8443/login), Port = 443 unless the address says otherwise.
     /// </summary>
-    Web
+    Web,
+
+    /// <summary>
+    /// An Android device through adb. Host = serial number and Port = 0 for USB and emulators, otherwise address and port
+    /// of wireless debugging.
+    /// </summary>
+    Android
 }
 
 public enum AuthMethod
@@ -89,6 +95,12 @@ public sealed class ServerEntry : IVaultItem
     public DateTimeOffset? LastUsed { get; set; }
     public string Notes { get; set; } = "";
 
+    /// <summary>
+    /// Android only: AI tools (MCP) may see and operate this device. Off unless the user switches it on in the host details, because
+    /// a phone shows private messages and one-time codes.
+    /// </summary>
+    public bool AiAccess { get; set; }
+
     /// <summary>Set on every change. Basis for the sync merge (newest state wins).</summary>
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -103,6 +115,7 @@ public sealed class ServerEntry : IVaultItem
         Protocol.Serial => 9600,
         Protocol.Winrm => 5986,
         Protocol.Web => 443,
+        Protocol.Android => 0, // USB
         _ => 0
     };
 }

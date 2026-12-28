@@ -1,6 +1,7 @@
 import type { Credentials } from './PasswordPrompt';
 import {
   DEFAULT_PORT,
+  type AndroidDeviceInfo,
   type BrowseResult,
   type FileStat,
   type FileEntry,
@@ -589,6 +590,10 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return {};
     case 'vms.power':
       return onlyNative('Controlling VMs');
+    case 'android.devices':
+      return { available: true, devices: [{ serial: 'R58M12ABCDE', state: 'device', model: 'Pixel 8' }, { serial: '192.168.1.60:41234', state: 'unauthorized', model: '' }] };
+    case 'android.pair':
+      return null;
     case 'serial.ports':
       return ['COM3', '/dev/ttyUSB0'];
     case 'hosts.detectOs':
@@ -1100,6 +1105,10 @@ export const api = {
   teamviewerOpen: (serverId: string) => call<void>('teamviewer.open', { serverId }),
   vmsStatus: () => call<Record<string, VmState>>('vms.status'),
   vmsPower: (hostId: string, action: VmAction) => call<{ ok: boolean }>('vms.power', { hostId, action }),
+  /** Devices adb sees on this PC; available = false: adb is not installed. */
+  androidDevices: () => call<{ available: boolean; devices: AndroidDeviceInfo[] }>('android.devices'),
+  /** Wireless debugging: address and code are shown on the device. */
+  androidPair: (address: string, code: string) => call<void>('android.pair', { address, code }),
   serialPorts: () => call<string[]>('serial.ports'),
   hostsDetectOs: (ids: string[]) => call<{ id: string; os: string; error: string }[]>('hosts.detectOs', { ids }),
   sshPing: (sessionId: string) => call<boolean>('ssh.ping', { sessionId }),

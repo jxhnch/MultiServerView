@@ -315,6 +315,8 @@ export function TerminalView({
         ? `\x1b[2mStarting ${server.name} …\x1b[0m`
         : server.protocol === 'serial'
         ? `\x1b[2mOpening ${server.host} at ${server.port} baud …\x1b[0m`
+        : server.protocol === 'android'
+        ? `\x1b[2mConnecting to ${server.host}${server.port ? ':' + server.port : ''} through adb …\x1b[0m`
         : `\x1b[2m${server.protocol === 'telnet' ? 'Telnet: connecting to ' : 'Connecting to '}${server.username && server.protocol === 'ssh' ? server.username + '@' : ''}${server.host}:${server.port} …\x1b[0m`,
     );
     const cred = credRef.current;

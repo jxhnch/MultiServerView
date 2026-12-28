@@ -295,6 +295,9 @@ label {
 .tile.web {
   background: #0ea5a4;
 }
+.tile.android {
+  background: #2e7d4f;
+}
 .tile.local {
   background: #475569;
 }

@@ -1,7 +1,7 @@
-export type Protocol = 'ssh' | 'rdp' | 'vnc' | 'teamviewer' | 'telnet' | 'serial' | 'winrm' | 'web' | 'local';
+export type Protocol = 'ssh' | 'rdp' | 'vnc' | 'teamviewer' | 'telnet' | 'serial' | 'winrm' | 'web' | 'android' | 'local';
 
 /** Protocols that are a text terminal (the same terminal view). */
-export const isTerminalProtocol = (p: Protocol) => p === 'ssh' || p === 'telnet' || p === 'serial' || p === 'winrm' || p === 'local';
+export const isTerminalProtocol = (p: Protocol) => p === 'ssh' || p === 'telnet' || p === 'serial' || p === 'winrm' || p === 'android' || p === 'local';
 export type AuthMethod = 'password' | 'key';
 
 export interface Server {
@@ -25,6 +25,8 @@ export interface Server {
   vmwareRef: string;
   /** For Wake-on-LAN. */
   macAddress?: string;
+  /** Android only: AI tools (MCP) may see and operate this device. */
+  aiAccess?: boolean;
   group: string;
   /** Position chosen by drag and drop; 0 or missing = by name. */
   sortOrder?: number;
@@ -32,6 +34,14 @@ export interface Server {
   favorite: boolean;
   lastUsed: string | null;
   notes: string;
+}
+
+/** A device adb sees on this PC. */
+export interface AndroidDeviceInfo {
+  serial: string;
+  /** device = ready, unauthorized = not confirmed on the device yet, offline ... */
+  state: string;
+  model: string;
 }
 
 /** Private keys stay in the host (C#). The UI only sees this info. */
@@ -88,7 +98,7 @@ export interface HistoryEntry {
   serverId: string;
   serverName: string;
   host: string;
-  kind: 'ssh' | 'sftp' | 'rdp' | 'vnc' | 'forward' | 'mcp';
+  kind: 'ssh' | 'sftp' | 'rdp' | 'vnc' | 'forward' | 'mcp' | 'android';
   startedAt: string;
   endedAt: string | null;
   result: 'running' | 'ok' | 'error';
@@ -170,9 +180,9 @@ export interface SourceStatus {
 /** Lifecycle of a session (for the dot on the tab). */
 export type SessionStatus = 'connecting' | 'connected' | 'closed' | 'error';
 
-export const DEFAULT_PORT: Record<Protocol, number> = { ssh: 22, rdp: 3389, vnc: 5900, teamviewer: 0, telnet: 23, serial: 9600, winrm: 5986, web: 443, local: 0 };
+export const DEFAULT_PORT: Record<Protocol, number> = { ssh: 22, rdp: 3389, vnc: 5900, teamviewer: 0, telnet: 23, serial: 9600, winrm: 5986, web: 443, android: 0, local: 0 };
 
-export const PROTOCOL_LABEL: Record<Protocol, string> = { ssh: 'SSH', rdp: 'RDP', vnc: 'VNC', teamviewer: 'TeamViewer', telnet: 'Telnet', serial: 'Serial', winrm: 'WinRM', web: 'Web', local: 'This PC' };
+export const PROTOCOL_LABEL: Record<Protocol, string> = { ssh: 'SSH', rdp: 'RDP', vnc: 'VNC', teamviewer: 'TeamViewer', telnet: 'Telnet', serial: 'Serial', winrm: 'WinRM', web: 'Web', android: 'Android', local: 'This PC' };
 
 export function emptyServer(): Server {
   return {

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Text.Json;
 using MultiServerView.Core;
+using MultiServerView.Core.Android;
 using MultiServerView.Core.Mcp;
 using MultiServerView.Core.Update;
 using MultiServerView.Core.Import;
@@ -47,6 +48,7 @@ public sealed class Bridge : IDisposable
     private readonly WebProxyHub _web;
     private readonly ConcurrentDictionary<string, string> _webExternal = new();
     private readonly McpService _mcp;
+    private readonly AndroidService _android;
     private readonly List<Action<object>> _eventTaps = new();
     private readonly ScreenHub _screens;
     private (UpdateInfo Info, DateTimeOffset At)? _cachedUpdate;
@@ -80,9 +82,11 @@ public sealed class Bridge : IDisposable
                 _emit(new { @event = "vault.changed" });
             return result;
         }
-        var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens,
+        _android = new AndroidService(vault, CheckHost, Jumps, history);
+        var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens, _android,
             () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited);
-        _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
+        _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }),
+            () => { tools.CloseAllTerminals(); _android.Invalidate(); }, _android);
         _mcp.Apply(settings.Current);
     }
 
@@ -224,6 +228,15 @@ public sealed class Bridge : IDisposable
             }
             case "servers.touch":
                 return _vault.Touch(Str(p, "id"));
+            case "android.devices":
+            {
+                // what adb sees right now, to pick a device in the host details
+                var adb = Adb.Find();
+                return new { available = adb != null, devices = adb == null ? [] : await Adb.ListDevicesAsync(adb) };
+            }
+            case "android.pair":
+                await Adb.PairAsync(Adb.Require(), Str(p, "address"), Str(p, "code"));
+                return null;
             case "serial.ports":
                 return SerialTerminalSession.PortNames();
             case "hosts.detectOs":
@@ -1153,6 +1166,7 @@ public sealed class Bridge : IDisposable
             Protocol.Winrm => server.Password.Length == 0 || server.Username.Length == 0
                 ? throw new InvalidOperationException("WinRM needs a user name and a saved password for this host (edit the host).")
                 : new MultiServerView.Core.Windows.WinRmTerminalSession(server.Host, server.Port, server.Username, server.Password, CheckHost),
+            Protocol.Android => new AdbTerminalSession(server, CheckHost, Jumps),
             _ => new SshTerminalSession(server, key, CheckHost, Jumps)
         };
         var pump = new SshPump(session, chunk => _emit(new { @event = "ssh.data", sessionId, data = Convert.ToBase64String(chunk) }));
@@ -1860,6 +1874,7 @@ public sealed class Bridge : IDisposable
     {
         _auto.Dispose();
         _mcp.Dispose();
+        _android.Dispose();
         _forwards.Dispose();
         CloseAllVaultSessions();
         _vncProxy.Dispose();
