@@ -30,6 +30,7 @@ public sealed class McpService : IMcpBackend, IDisposable
     private string _token = "";
     private int _port;
     private bool _readOnly;
+    private bool _localFiles;
     private HashSet<string> _allowedWorkspaces = new(StringComparer.OrdinalIgnoreCase);
     private long _lastActivityTick = long.MinValue;
 
@@ -46,6 +47,8 @@ public sealed class McpService : IMcpBackend, IDisposable
     }
 
     public bool IsReadOnly { get { lock (_gate) return _readOnly; } }
+
+    public bool AllowsLocalFiles { get { lock (_gate) return _localFiles; } }
 
     /// <summary>true = only some workspaces are visible to AI tools.</summary>
     public bool IsWorkspaceLimited { get { lock (_gate) return _allowedWorkspaces.Count > 0; } }
@@ -73,6 +76,7 @@ public sealed class McpService : IMcpBackend, IDisposable
             var nextAllowed = new HashSet<string>(settings.McpAllowedWorkspaces ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             var policyChanged = _readOnly != settings.McpReadOnly || !_allowedWorkspaces.SetEquals(nextAllowed);
             _readOnly = settings.McpReadOnly;
+            _localFiles = settings.McpLocalFiles;
             _allowedWorkspaces = nextAllowed;
             if (settings.McpEnabled && _listener != null && _port == settings.McpPort && _token == settings.McpToken)
             {
@@ -232,13 +236,13 @@ public sealed class McpService : IMcpBackend, IDisposable
         var (server, key) = Resolve(host, forCommands: true);
         if (server.Protocol == Protocol.Android && _android != null)
         {
-            var res = await _android.RunAsync(server.Id, "run_command (Android)", d => d.ShellAsync(command, TimeSpan.FromSeconds(timeoutSeconds), ct), ct);
+            var res = await _android.RunAsync(server.Id, $"run_command: {Snip(LogSecrets.Hide(command), 300)}", d => d.ShellAsync(command, TimeSpan.FromSeconds(timeoutSeconds), ct), ct);
             return new McpExecResult(res.Text, res.Error, res.ExitCode, res.TimedOut);
         }
         if (server.Protocol == Protocol.Winrm)
         {
             // Windows server without SSH: the command is PowerShell
-            return await AuditAsync(server, "run_command (WinRM)", async () =>
+            return await AuditAsync(server, $"run_command (WinRM): {Snip(LogSecrets.Hide(command), 300)}", async () =>
             {
                 if (server.Username.Length == 0 || server.Password.Length == 0) throw new InvalidOperationException("This WinRM host needs a user name and a saved password.");
                 using var winrm = new MultiServerView.Core.Windows.WinRmClient(server.Host, server.Port, server.Username, server.Password, _check);
@@ -246,7 +250,7 @@ public sealed class McpService : IMcpBackend, IDisposable
                 return new McpExecResult(res.StdOut, res.StdErr, res.ExitCode, res.TimedOut);
             });
         }
-        return await AuditAsync(server, "run_command", () => _sshPool.ExecuteAsync(
+        return await AuditAsync(server, $"run_command: {Snip(LogSecrets.Hide(command), 300)}", () => _sshPool.ExecuteAsync(
             server.Id,
             token => SshExecSession.ConnectAsync(server, key, _check, _jumps, token),
             s => s.IsConnected,
@@ -326,7 +330,7 @@ public sealed class McpService : IMcpBackend, IDisposable
         }
         catch (Exception ex)
         {
-            if (hid != null) _history!.End(hid, false, $"{action} — {ex.Message}");
+            if (hid != null) _history!.End(hid, false, $"{action} — {LogSecrets.Hide(ex.Message)}");
             throw;
         }
     }

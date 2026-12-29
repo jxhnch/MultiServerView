@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   server: { port: 5173, strictPort: true },
-  optimizeDeps: { esbuildOptions: { target: 'esnext' } },
+  optimizeDeps: { rolldownOptions: { transform: { target: 'esnext' } } },
   build: {
     target: 'esnext',
     outDir: '../src/MultiServerView.App/wwwroot',

@@ -17,7 +17,10 @@ public enum HostKeyTrust
     NewlyTrusted,
 
     /// <summary>Known host but a different fingerprint - possible attack or the server was set up again.</summary>
-    Mismatch
+    Mismatch,
+
+    /// <summary>Not known yet and the user has not confirmed the fingerprint.</summary>
+    Unconfirmed
 }
 
 /// <summary>
@@ -83,6 +86,36 @@ public sealed class VaultStore
         }
     }
 
+    /// <summary>Unlocks with an already derived key. Throws <see cref="VaultMismatchException"/> if the vault has another master password now.</summary>
+    public void UnlockWithKey(VaultKey key)
+    {
+        lock (_gate)
+        {
+            if (!Exists) throw new InvalidOperationException("No vault exists yet.");
+            var plain = VaultCrypto.OpenWithKey(File.ReadAllBytes(_path), key);
+            try
+            {
+                _data = JsonSerializer.Deserialize<VaultData>(plain, Json.Options) ?? new VaultData();
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
+            if (_key != null) CryptographicOperations.ZeroMemory(_key.Key);
+            _key = new VaultKey(key.Key.ToArray(), key.Salt.ToArray(), key.Iterations);
+        }
+    }
+
+    /// <summary>Lends the key of the open vault to <paramref name="use"/>, which must not keep it.</summary>
+    internal void UseKey(Action<VaultKey> use)
+    {
+        lock (_gate)
+        {
+            Data();
+            use(_key!);
+        }
+    }
+
     public void Lock()
     {
         lock (_gate)
@@ -118,6 +151,7 @@ public sealed class VaultStore
             if (_key != null) CryptographicOperations.ZeroMemory(_key.Key);
             _key = VaultCrypto.Derive(newPassword);
             Save();
+            RemoveDailyCopies();
         }
     }
 
@@ -177,23 +211,12 @@ public sealed class VaultStore
             data.Proxmox.Clear();
             data.KnownHosts.Clear();
             data.GroupOrder.Clear();
+            data.WorkspaceOrder.Clear();
             Save();
+            RemoveDailyCopies();
         }
         Changed?.Invoke();
         return before;
-    }
-
-    /// <summary>Replaces key and content (e.g. when another device changed the master password).</summary>
-    public void Rekey(VaultKey key, VaultData data)
-    {
-        lock (_gate)
-        {
-            Data();
-            if (_key != null && !ReferenceEquals(_key, key)) CryptographicOperations.ZeroMemory(_key.Key);
-            _key = key;
-            _data = data;
-            Save();
-        }
     }
 
     /// <summary>Copies the encrypted vault file as a backup. Contains encrypted data only.</summary>
@@ -212,7 +235,7 @@ public sealed class VaultStore
         lock (_gate)
         {
             if (Exists) throw new InvalidOperationException("A local vault already exists.");
-            WriteAtomic(blob);
+            WriteFile(blob);
         }
     }
 
@@ -229,7 +252,7 @@ public sealed class VaultStore
             if (_key != null) CryptographicOperations.ZeroMemory(_key.Key);
             _data = null;
             _key = null;
-            WriteAtomic(blob);
+            WriteFile(blob);
             return backup;
         }
     }
@@ -387,6 +410,43 @@ public sealed class VaultStore
     public IReadOnlyList<string> ListGroupOrder()
     {
         lock (_gate) return Data().GroupOrder.ToList();
+    }
+
+    public IReadOnlyList<string> ListWorkspaceOrder()
+    {
+        lock (_gate) return Data().WorkspaceOrder.ToList();
+    }
+
+    public void SetWorkspaceOrder(IEnumerable<string> names)
+    {
+        var wanted = names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        lock (_gate)
+        {
+            var data = Data();
+            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < wanted.Count; i++) rank[wanted[i]] = i;
+            int Rank(string workspace) => workspace.Length == 0 ? -1 : rank.TryGetValue(workspace, out var r) ? r : int.MaxValue;
+
+            var places = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var i = 0; i < data.GroupOrder.Count; i++) places.TryAdd(data.GroupOrder[i], i);
+            var loose = HostOrder.SectionKey("", "");
+
+            var keys = data.Servers
+                .Select(s => (Key: HostOrder.SectionKey(s.Workspace, s.Group), s.Workspace))
+                .Where(x => x.Key != loose)
+                .DistinctBy(x => x.Key)
+                .OrderBy(x => places.TryGetValue(x.Key, out var p) ? p : int.MaxValue)
+                .ThenBy(x => x.Key, StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(x => Rank(x.Workspace))
+                .Select(x => x.Key)
+                .ToList();
+
+            if (data.WorkspaceOrder.SequenceEqual(wanted) && data.GroupOrder.SequenceEqual(keys)) return;
+            data.WorkspaceOrder = wanted;
+            data.GroupOrder = keys;
+            Save();
+        }
+        Changed?.Invoke();
     }
 
     /// <summary>Saves the user's order of the sections of the host list.</summary>
@@ -713,6 +773,18 @@ public sealed class VaultStore
 
     public static string HostKeyId(string host, int port) => $"{host.Trim().ToLowerInvariant()}:{port}";
 
+    public static string UnknownHostMessage(string host, int port) =>
+        $"Unknown server {HostKeyId(host, port)}: confirm its fingerprint in the MultiServerView window, then connect again.";
+
+    public HostKeyTrust PeekHostKey(string host, int port, string fingerprint)
+    {
+        lock (_gate)
+        {
+            if (!Data().KnownHosts.TryGetValue(HostKeyId(host, port), out var known)) return HostKeyTrust.Unconfirmed;
+            return KnownFingerprints(known).Contains(fingerprint) ? HostKeyTrust.Trusted : HostKeyTrust.Mismatch;
+        }
+    }
+
     public HostKeyTrust CheckHostKey(string host, int port, string fingerprint)
     {
         var changed = false;
@@ -864,36 +936,46 @@ public sealed class VaultStore
     private void Save()
     {
         if (_data == null || _key == null) throw new InvalidOperationException("The vault is locked.");
+        KeepDailyCopy();
         var plain = JsonSerializer.SerializeToUtf8Bytes(_data, Json.Options);
-        try { WriteAtomic(VaultCrypto.Seal(plain, _key)); }
+        try { WriteFile(VaultCrypto.Seal(plain, _key)); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    private void WriteAtomic(byte[] blob)
+    private void WriteFile(byte[] blob)
     {
-        var dir = Path.GetDirectoryName(_path);
-        if (!string.IsNullOrEmpty(dir))
-        {
-            Directory.CreateDirectory(dir);
-            if (!OperatingSystem.IsWindows() && !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.Ordinal))
-                try { File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort on non-owned dir */ }
-        }
+        AtomicFile.EnsurePrivateFolderOf(_path);
+        AtomicFile.Write(_path, blob);
+    }
 
-        // Write atomically: exclusive random temp file first, then replace - so nothing is lost on a crash.
-        var tmp = _path + ".tmp." + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private string DailyCopies => Path.GetFileName(_path) + ".daily-";
+
+    /// <summary>
+    /// Before the first change of a day the vault is copied to "vault.msv.daily-DATE" (the newest 7 are kept), so a mistake or
+    /// a damaged file can be undone.
+    /// </summary>
+    private void KeepDailyCopy()
+    {
+        if (!Exists) return;
         try
         {
-            using (var fs = new FileStream(tmp, opts)) fs.Write(blob);
-            File.Move(tmp, _path, overwrite: true);
+            var folder = Path.GetDirectoryName(Path.GetFullPath(_path))!;
+            var today = Path.Combine(folder, DailyCopies + DateTime.Now.ToString("yyyyMMdd"));
+            if (File.Exists(today)) return;
+            AtomicFile.Write(today, File.ReadAllBytes(_path));
+            foreach (var old in Directory.GetFiles(folder, DailyCopies + "*").OrderByDescending(f => f, StringComparer.Ordinal).Skip(7)) File.Delete(old);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* saving itself is more important */ }
+    }
+
+    /// <summary>Copies from before a new master password can still be opened with the old one, and a cleared vault should be gone.</summary>
+    private void RemoveDailyCopies()
+    {
+        try
         {
-            try { File.Delete(tmp); } catch { /* ignore cleanup failure */ }
-            throw;
+            foreach (var copy in Directory.GetFiles(Path.GetDirectoryName(Path.GetFullPath(_path))!, DailyCopies + "*")) File.Delete(copy);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* removed with the next change of password */ }
     }
 }
 

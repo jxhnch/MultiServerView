@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from './bridge';
 import { IconClose, IconEye, IconCheck, IconFolder, IconMonitor } from './Icons';
 import { HostTile } from './HostTile';
+import { vmInfo } from './vmInfo';
 import { DEFAULT_PORT, PROTOCOL_LABEL, type Identity, type KeyInfo, type Protocol, type Server } from './types';
 import { askConfirm } from './Confirm';
 import { AndroidCard } from './AndroidCard';
@@ -57,6 +58,7 @@ export function HostPanel({
   const [s, setS] = useState<Server>(initial);
   const [tags, setTags] = useState(initial.tags.join(', '));
   const [showPw, setShowPw] = useState(false);
+  const savedPw = useRef<string | undefined>(undefined);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [serialPorts, setSerialPorts] = useState<string[]>([]);
@@ -70,6 +72,7 @@ export function HostPanel({
   const set = <K extends keyof Server>(k: K, v: Server[K]) => setS((p) => ({ ...p, [k]: v }));
   const build = (): Server => ({
     ...s,
+    password: s.password === savedPw.current ? undefined : s.password,
     name: s.name.trim() || s.host.trim(),
     host: s.host.trim(),
     workspace: s.workspace.trim(),
@@ -110,7 +113,11 @@ export function HostPanel({
       else if (action === 'sftp') await onSftp(data);
       else if (action === 'screen') await onScreen(data);
       else {
-        await onSave(data);
+        const saved = await onSave(data);
+        savedPw.current = undefined;
+        setS(saved);
+        setTags(saved.tags.join(', '));
+        setShowPw(false);
         toast('Saved');
       }
     } catch (err) {
@@ -118,6 +125,20 @@ export function HostPanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function togglePassword() {
+    if (!showPw && s.password === undefined && s.hasPassword) {
+      try {
+        const { password } = await api.serversPassword(initial.id);
+        savedPw.current = password;
+        setS((p) => ({ ...p, password: p.password ?? password }));
+      } catch (err) {
+        toast((err as Error).message, 'error');
+        return;
+      }
+    }
+    setShowPw((v) => !v);
   }
 
   async function forgetHostKey() {
@@ -309,10 +330,11 @@ export function HostPanel({
                     <input
                       autoFocus={isNew && focusField === 'pw'}
                       type={showPw ? 'text' : 'password'}
-                      value={s.password}
+                      value={s.password ?? ''}
+                      placeholder={s.password === undefined && s.hasPassword ? '••••••••' : undefined}
                       onChange={(e) => set('password', e.target.value)}
                     />
-                    <button type="button" className="ghost icon-only" title="Show / hide" onClick={() => setShowPw((v) => !v)}>
+                    <button type="button" className="ghost icon-only" title="Show / hide" onClick={() => void togglePassword()}>
                       <IconEye size={16} />
                     </button>
                   </div>
@@ -342,6 +364,13 @@ export function HostPanel({
             </>
           )}
         </div>
+        )}
+
+        {vmInfo(s) && (
+          <div className="group-card">
+            <h3>Virtual machine</h3>
+            <div className="muted small selectable">{vmInfo(s)!.long}</div>
+          </div>
         )}
 
         <div className="group-card">

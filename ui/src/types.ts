@@ -11,7 +11,9 @@ export interface Server {
   port: number;
   protocol: Protocol;
   username: string;
-  password: string;
+  /** Only set while editing: a saved password stays in the host (C#). Missing = unchanged. */
+  password?: string;
+  hasPassword?: boolean;
   auth: AuthMethod;
   keyId: string;
   identityId: string;
@@ -152,6 +154,7 @@ export interface HostSettings {
   mcpPort: number;
   mcpToken: string;
   mcpReadOnly: boolean;
+  mcpLocalFiles: boolean;
   mcpAllowedWorkspaces: string[];
 }
 
@@ -192,7 +195,6 @@ export function emptyServer(): Server {
     port: 22,
     protocol: 'ssh',
     username: '',
-    password: '',
     auth: 'password',
     keyId: '',
     identityId: '',

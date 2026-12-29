@@ -39,7 +39,7 @@ public sealed partial class MainForm : Form
             ? dataOverride
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MultiServerView");
         Controls.Add(_web);
-        var platform = new WindowsPlatform(PickSavePath, PickFolder, WindowCommand);
+        var platform = new WindowsPlatform(PickSavePath, PickFolder, WindowCommand, roaming);
         var browserData = !string.IsNullOrWhiteSpace(dataOverride)
             ? Path.Combine(dataOverride, "webview-hosts")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiServerView", "webview-hosts");
@@ -59,11 +59,13 @@ public sealed partial class MainForm : Form
         var tcs = new TaskCompletionSource<string?>();
         BeginInvoke(() =>
         {
+            var backup = suggestedName.EndsWith(".msv", StringComparison.OrdinalIgnoreCase);
             using var dialog = new SaveFileDialog
             {
                 FileName = suggestedName,
-                Filter = "MultiServerView backup (*.msv)|*.msv|All files (*.*)|*.*",
-                Title = "Save vault backup"
+                Filter = backup ? "MultiServerView backup (*.msv)|*.msv|All files (*.*)|*.*" : "All files (*.*)|*.*",
+                Title = backup ? "Save vault backup" : "Save file",
+                AddExtension = backup
             };
             tcs.SetResult(dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null);
         });
@@ -210,10 +212,26 @@ public sealed partial class MainForm : Form
             // CSS "app-region: drag" on the tab bar makes it the title bar (drag, double-click, snap).
             core.Settings.IsNonClientRegionSupportEnabled = true;
             core.WebMessageReceived += OnWebMessage;
+            // The browser part can die (memory, driver, update): Windows records nothing, the window just turns white.
+            core.ProcessFailed += (_, args) =>
+            {
+                CrashLog.Write($"WebView2 process failed: {args.ProcessFailedKind}, {args.Reason}, exit code {args.ExitCode}");
+                // the page of the window itself crashed: load it again (the vault stays unlocked in the program, the page asks for the state)
+                if (args.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    BeginInvoke(() => { try { core.Reload(); } catch (Exception ex) { CrashLog.Write("Reloading the page failed", ex); } });
+            };
+            StartHangWatch();
             core.NavigationStarting += (_, args) =>
             {
                 if (!IsAllowedUiOrigin(args.Uri, devUrl)) args.Cancel = true;
             };
+            if (_smokeDir == null)
+                core.NavigationCompleted += (_, _) =>
+                {
+                    if (IsDisposed || !_web.IsHandleCreated) return;
+                    _web.Focus();
+                    _ = core.ExecuteScriptAsync("setTimeout(()=>document.querySelector('input[type=password]')?.focus(),150)");
+                };
             if (_smokeDir != null)
                 core.NavigationCompleted += (_, _) =>
                 {
@@ -284,9 +302,67 @@ public sealed partial class MainForm : Form
     {
         if (!IsAllowedUiOrigin(e.Source, GetAllowedDevUrl())) return;
         var request = e.WebMessageAsJson;
+        if (e.AdditionalObjects is { Count: > 0 } objects)
+        {
+            // Files dropped on the page: only this message knows their paths
+            var paths = objects.OfType<CoreWebView2File>().Select(f => f.Path).Where(f => f.Length > 0).ToArray();
+            using var message = JsonDocument.Parse(request);
+            var answer = JsonSerializer.Serialize(new { id = message.RootElement.GetProperty("id"), result = new { paths } }, Json.Options);
+            _web.CoreWebView2.PostWebMessageAsJson(answer);
+            return;
+        }
         // Everything except receiving the message runs in the background (PBKDF2, SSH connect, HTTP, ...).
         var reply = await Task.Run(() => _bridge.HandleAsync(request));
         if (!IsDisposed && _web.CoreWebView2 != null) _web.CoreWebView2.PostWebMessageAsJson(reply);
+    }
+
+    // ------------------------------------------------------------------ Window hang log
+    private long _beat = Environment.TickCount64;
+    private System.Windows.Forms.Timer? _beatTimer;
+    private Thread? _watch;
+    private bool _hangReported;
+
+    /// <summary>
+    /// The window thread writes a heartbeat every second; a second thread notices when it stays away. That is the only trace
+    /// a "frozen" window leaves: Windows records nothing for it. The log says which bridge calls were running.
+    /// </summary>
+    private void StartHangWatch()
+    {
+        if (_beatTimer != null) return;
+        _beatTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _beatTimer.Tick += (_, _) => Interlocked.Exchange(ref _beat, Environment.TickCount64);
+        _beatTimer.Start();
+        _watch = new Thread(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(3000);
+                CheckBeat();
+            }
+        }) { IsBackground = true, Name = "window hang watch" };
+        _watch.Start();
+    }
+
+    private void CheckBeat()
+    {
+        {
+            var silent = Environment.TickCount64 - Interlocked.Read(ref _beat);
+            if (silent > 8000 && !_hangReported)
+            {
+                _hangReported = true;
+                string busy;
+                try { busy = _bridge.DescribeBusy(); } catch (Exception) { busy = "(bridge not readable)"; }
+                ThreadPool.GetAvailableThreads(out var workers, out _);
+                ThreadPool.GetMinThreads(out var minWorkers, out _);
+                CrashLog.Write($"The window has not answered for {silent / 1000} s", null,
+                    $"{busy}; free pool threads {workers}, pool threads in use {ThreadPool.ThreadCount}, minimum {minWorkers}; memory {GC.GetTotalMemory(false) / (1024 * 1024)} MB");
+            }
+            else if (silent < 2000 && _hangReported)
+            {
+                _hangReported = false;
+                CrashLog.Write("The window answers again");
+            }
+        }
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

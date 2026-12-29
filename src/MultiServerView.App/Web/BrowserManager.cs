@@ -218,7 +218,13 @@ internal sealed class BrowserManager : IBrowserController, IDisposable
         if (!IsDevice(s, e.RequestUri)) return;
         using var certificate = X509Certificate2.CreateFromPem(e.ServerCertificate.ToPemEncoding());
         var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(certificate.RawData)).TrimEnd('=');
-        if (s.Page.CheckCertificate(fingerprint) == HostKeyTrust.Mismatch)
+        var trust = s.Page.CheckCertificate(fingerprint);
+        if (trust == HostKeyTrust.Unconfirmed)
+        {
+            s.CertificateProblem = "This device is not known yet. Confirm its certificate fingerprint in the MultiServerView window, then reload the page.";
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+        }
+        else if (trust == HostKeyTrust.Mismatch)
         {
             s.CertificateProblem = s.Page.MismatchMessage;
             e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;

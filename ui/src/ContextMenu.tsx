@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 export interface MenuItem {
   label: string;
   icon?: ReactNode;
+  /** Key that does the same, shown on the right. */
+  hint?: string;
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;
@@ -10,8 +12,17 @@ export interface MenuItem {
   separator?: boolean;
 }
 
+export interface MenuRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Of the rounded corners. */
+  radius: number;
+}
+
 /** Right-click menu at the mouse position. Closes on a click outside, Escape, scrolling or switching windows. */
-export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+export function ContextMenu({ x, y, items, onClose, onPlaced }: { x: number; y: number; items: MenuItem[]; onClose: () => void; onPlaced?: (rect: MenuRect) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -20,7 +31,12 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     const el = ref.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(x, window.innerWidth - width - 8)), top: Math.max(8, Math.min(y, window.innerHeight - height - 8)) });
+    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
+    setPos({ left, top });
+    // not getBoundingClientRect: the menu is still a little smaller while it opens (animation)
+    onPlaced?.({ left, top, width: el.offsetWidth, height: el.offsetHeight, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y]);
 
   useEffect(() => {
@@ -55,7 +71,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
             }}
           >
             <span className="ctx-ico">{it.icon}</span>
-            {it.label}
+            <span className="ctx-label">{it.label}</span>
+            {it.hint && <kbd className="ctx-hint">{it.hint}</kbd>}
           </button>
         </div>
       ))}

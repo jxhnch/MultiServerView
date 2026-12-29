@@ -10,9 +10,21 @@ namespace MultiServerView.Host;
 public interface IRdpController
 {
     void Open(string sessionId, ServerEntry server, Rectangle bounds);
-    void Layout(string sessionId, Rectangle bounds, bool visible);
+
+    /// <param name="cutout">Part of the area that stays free for the UI (an open menu), empty = none.</param>
+    /// <param name="cutoutRadius">Radius of its rounded corners.</param>
+    void Layout(string sessionId, Rectangle bounds, bool visible, Rectangle cutout = default, int cutoutRadius = 0);
     void Close(string sessionId);
     void CloseAll();
+
+    /// <summary>Switches full screen on or off.</summary>
+    void FullScreen(string sessionId) => throw new NotSupportedException();
+
+    /// <summary>Presses a key combination of the "Remote" menu on the remote PC (see RdpKeys).</summary>
+    void SendKeys(string sessionId, string combo) => throw new NotSupportedException();
+
+    /// <summary>Types a text as key presses. Returns how many characters the keyboard layout does not have.</summary>
+    Task<int> TypeTextAsync(string sessionId, string text) => throw new NotSupportedException();
 
     /// <summary>true = hide all RDP windows (a UI overlay is on top), false = show them again.</summary>
     void SetSuspended(bool suspended);
@@ -41,7 +53,7 @@ public interface IBrowserController
 /// <summary>Everything that differs between Windows and Linux. The bridge itself is the same on both.</summary>
 public interface IHostPlatform
 {
-    /// <summary>"windows" or "linux" (the UI adapts a few texts and the title bar).</summary>
+    /// <summary>"windows", "linux" or "macos" (the UI adapts a few texts and the title bar).</summary>
     string Name { get; }
 
     /// <summary>The app draws its own title bar and window buttons (Windows). Otherwise the system title bar is used.</summary>
@@ -49,6 +61,9 @@ public interface IHostPlatform
 
     /// <summary>Protects the tokens and passwords of the vault source on disk.</summary>
     ISecretProtector Secrets { get; }
+
+    /// <summary>Windows Hello or Touch ID, or null if the platform has none.</summary>
+    IDeviceKeys? DeviceKeys => null;
 
     /// <summary>The installed app can replace itself with a new version (Windows installer).</summary>
     bool CanSelfUpdate { get; }
@@ -79,18 +94,21 @@ public interface IHostPlatform
     /// <summary>The integrated browser of the platform, or null.</summary>
     IBrowserController? Browser => null;
 
-    /// <summary>
-    /// Starts a drag of the system (mouse button still down) with files that only exist once another program takes them:
-    /// <paramref name="materialize"/> downloads them and returns their local paths. null = the platform has no such drag.
-    /// </summary>
-    Task<FileDragResult>? StartFileDragAsync(Func<IReadOnlyList<string>> materialize) => null;
+    /// <summary>Files can be dragged between this window and other programs (Windows, macOS).</summary>
+    bool CanDragFiles => false;
+
+    /// <summary>Starts a drag of the system while the mouse button is still down. Finished when the button is released.</summary>
+    Task<FileDragResult> DragFilesAsync(FileDrag drag) => throw new NotSupportedException("Dragging files out of the window is not supported on this system.");
+
+    /// <summary>Paths of the files that were just dropped on the page (macOS; on Windows they come with the message of the page).</summary>
+    Task<IReadOnlyList<string>> DroppedFilesAsync() => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
     /// <summary>Downloads and starts the installer of a new version and closes the app.</summary>
+    /// <summary>Which release file updates this installation (null: the Windows installer).</summary>
+    Func<string, bool>? UpdateAsset => null;
+
+    /// <summary>A short note for the update dialog, e.g. that a password will be asked.</summary>
+    string UpdateHint => "";
+
     Task InstallUpdateAsync(string setupUrl, string version, string? expectedSha256 = null);
 }
-
-/// <summary>
-/// How a drag of files out of the window ended: Delivered = a program took them; Error = the download failed; Inside = it
-/// was dropped on this window itself, at X/Y (CSS pixels of the page), so the page handles it as a normal transfer.
-/// </summary>
-public sealed record FileDragResult(bool Delivered, string? Error, bool Inside = false, double X = 0, double Y = 0);

@@ -22,6 +22,14 @@ internal sealed class FakeAdb(Func<string, AdbResult> answer) : IAdb
     public static AdbResult Fail(string error, int code = 1) => new(code, [], error);
 }
 
+public sealed class AdbFactAttribute : FactAttribute
+{
+    public AdbFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MSV_ADB_TEST_SERIAL"))) Skip = "Needs an Android device or emulator, see docs/development.md.";
+    }
+}
+
 public class AndroidTests
 {
     [Theory]
@@ -234,11 +242,11 @@ public class AndroidTests
         Assert.Equal(("10.0.0.9", 5555), Reachability.TargetOf(new ServerEntry { Protocol = Protocol.Android, Host = "10.0.0.9" }));
     }
 
-    /// <summary>Only with MSV_ADB_TEST_SERIAL (an emulator that may be operated, e.g. emulator-5554); otherwise it does nothing.</summary>
-    [Fact]
+    /// <summary>Only with MSV_ADB_TEST_SERIAL (an emulator that may be operated, e.g. emulator-5554).</summary>
+    [AdbFact]
     public async Task Real_device()
     {
-        if (Environment.GetEnvironmentVariable("MSV_ADB_TEST_SERIAL") is not { Length: > 0 } serial) return;
+        var serial = Environment.GetEnvironmentVariable("MSV_ADB_TEST_SERIAL")!;
         var server = new ServerEntry { Protocol = Protocol.Android, Host = serial, Port = 0 };
         using var c = await AdbConnection.OpenAsync(Adb.Require(), server, null, NoSsh);
         var d = c.Device;

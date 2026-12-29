@@ -81,9 +81,35 @@ It is the same vault and UI, with these differences:
 - RDP is drawn inside the app.
 - The window uses the system title bar.
 - Secrets are protected by a key file (mode 600) instead of DPAPI.
-- There is no in-app self-update. Download new versions from the Releases page.
+- Updates install themselves (*Install and restart*) for the **AppImage** (replaced in place) and for **.deb, .rpm and Arch packages** (the system asks for your administrator password once). A **.tar.gz** copy cannot update itself: download the new version from the Releases page.
 
 `multiserverview --selftest <folder>` checks vault, vault sources, MCP and (with `MSV_SMOKE_SSH=host:port:user:password`) SSH/SFTP without opening a window.
+
+## macOS
+
+Needs macOS 12 or newer (Microsoft supports the bundled .NET 10 on macOS 15 and newer).
+
+Download the `.dmg` (or `.zip`) for your Mac from the Releases page: **arm64** for Apple Silicon (M1 and newer), **x64** for Intel. Open the `.dmg` and drag *MultiServerView* into *Applications*.
+
+The app is only ad-hoc signed, not notarized by Apple (that needs a paid developer account). The first time, macOS says it cannot verify the app. Start it once, then open *System Settings, Privacy & Security*, scroll down and click **Open Anyway** (macOS 15 and newer; on older versions a right click on the app, then Open, works too). Or run once in the Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MultiServerView.app
+```
+
+The command line tool `msv` is inside the app. To use it in any terminal:
+
+```bash
+sudo ln -s /Applications/MultiServerView.app/Contents/MacOS/msv /usr/local/bin/msv
+```
+
+It is the same app as on Linux (the system web view WKWebView instead of WebKitGTK), with these differences:
+
+- RDP is drawn inside the app; *Remote → Open in the RDP client of this computer* uses the Microsoft "Windows App" if it is installed.
+- Cmd shortcuts like other Mac apps (Cmd+K, Cmd+W, Cmd+1...9; switch off in Settings), and in an RDP screen Cmd works like Ctrl.
+- Local terminals use zsh or bash. Files are moved to the Finder trash.
+- Secrets are protected by a key file (mode 600) instead of DPAPI; data lives in `~/.config/MultiServerView`.
+- Updates install themselves like on Windows (*Install and restart*), as long as the app sits in a folder you can write to (normally *Applications*).
 
 ## First start
 

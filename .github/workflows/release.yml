@@ -20,15 +20,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -76,7 +76,12 @@ jobs:
           $out = (Resolve-Path smoke).Path
           $p = Start-Process -FilePath .\publish\MultiServerView.exe -ArgumentList '--smoke', $out -PassThru
           $null = $p.Handle
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); if (Test-Path "$out\report.txt") { Get-Content "$out\report.txt" }; exit 1 }
+          if (-not $p.WaitForExit(240000)) {
+            $p.Kill()
+            Write-Host "Self-test did not finish in 240 s. Last steps (progress.log), then crash.log and exit.log:"
+            foreach ($f in 'progress.log', 'data\crash.log', 'exit.log', 'report.txt') { if (Test-Path "$out\$f") { Write-Host "--- $f"; Get-Content "$out\$f" -Tail 60 } }
+            exit 1
+          }
           if (Test-Path "$out\report.txt") { Get-Content "$out\report.txt" }
           exit $p.ExitCode
 
@@ -98,7 +103,7 @@ jobs:
           choco install innosetup -y --no-progress
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" "/DSourceDir=..\publish" installer\MultiServerView.iss
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-files
           path: dist/*
@@ -109,15 +114,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
@@ -162,7 +167,7 @@ jobs:
           VER: ${{ steps.ver.outputs.v }}
         run: bash packaging/linux/build-packages.sh out/msv "$VER" dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-files
           path: dist/*
@@ -175,9 +180,9 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: linux-files
           path: linux-files
@@ -191,21 +196,89 @@ jobs:
           ver="${GITHUB_REF_NAME#v}"
           bash packaging/linux/build-arch.sh "linux-files/MultiServerView-${ver}-linux-x64.tar.gz" "$ver" arch-out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: arch-files
           path: arch-out/*
           if-no-files-found: error
           retention-days: 3
 
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - rid: osx-arm64
+            arch: arm64
+          - rid: osx-x64
+            arch: x64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Version from tag
+        id: ver
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag format: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "v=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish app (${{ matrix.rid }}, self-contained)
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: dotnet publish src/MultiServerView.Linux -c Release -r ${{ matrix.rid }} --self-contained true "-p:Version=$VER" -o out/msv
+
+      - name: Publish msv (command line tool, ${{ matrix.rid }})
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: dotnet publish src/MultiServerView.Cli -c Release -r ${{ matrix.rid }} --self-contained true "-p:Version=$VER" -o out/msv
+
+      - name: Self-test (no window)
+        if: matrix.arch == 'arm64'
+        run: |
+          ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
+          ./out/msv/msv --version
+
+      - name: Tool for a nice disk image
+        run: brew install create-dmg
+      - name: Build .app, .zip and .dmg
+        env:
+          VER: ${{ steps.ver.outputs.v }}
+        run: bash packaging/macos/build-app.sh out/msv "$VER" ${{ matrix.arch }} dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-files-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+
   release:
     # Only runs when all builds succeeded, so a release is never half finished.
-    needs: [windows, linux, arch]
+    needs: [windows, linux, arch, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
@@ -223,4 +296,4 @@ jobs:
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -la dist
           gh release create "$TAG_NAME" dist/* --title "$TAG_NAME" --generate-notes \
-            --notes 'Windows: the installer needs no admin rights, the ZIP is portable. SmartScreen may warn on first start because the files are not code-signed yet (More info, then Run anyway). Linux: .deb (Debian/Ubuntu), .rpm (Fedora/RHEL), .AppImage or .tar.gz, and multiserverview-bin-x86_64.pkg.tar.zst for Arch (install: pacman -U), see the README.'
+            --notes 'Windows: the installer needs no admin rights, the ZIP is portable. SmartScreen may warn on first start because the files are not code-signed yet (More info, then Run anyway). macOS: .dmg or .zip for Apple Silicon (arm64) and Intel (x64); the app is not notarized, so allow it once under System Settings, Privacy & Security, Open Anyway (see the README). Linux: .deb (Debian/Ubuntu), .rpm (Fedora/RHEL), .AppImage or .tar.gz, and multiserverview-bin-x86_64.pkg.tar.zst for Arch (install: pacman -U), see the README.'

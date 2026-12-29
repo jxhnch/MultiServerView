@@ -11,6 +11,32 @@ public sealed record BrowseResult(string Path, string Parent, List<FileEntry> En
 
 public sealed record TransferProgress(string Name, long Done, long Total, bool Finished);
 
+/// <summary>
+/// Passes on at most ten reports a second. A fast download makes thousands, too many for the window. They come from several
+/// threads, so late ones are dropped: progress never goes back, and nothing follows the final report.
+/// </summary>
+public sealed class ProgressGate(Action<TransferProgress> report)
+{
+    private const long Interval = 100;
+
+    private readonly object _gate = new();
+    private long _next = long.MinValue, _done = -1;
+    private bool _finished;
+
+    public void Report(TransferProgress p)
+    {
+        lock (_gate)
+        {
+            var now = Environment.TickCount64;
+            if (_finished || p.Done < _done || (!p.Finished && now < _next)) return;
+            _next = now + Interval;
+            _done = p.Done;
+            _finished = p.Finished;
+            report(p);
+        }
+    }
+}
+
 /// <summary>Local file system for the left SFTP pane.</summary>
 public static class LocalFs
 {
@@ -43,9 +69,7 @@ public static class LocalFs
             {
                 try
                 {
-                    var isDir = (info.Attributes & FileAttributes.Directory) != 0;
-                    entries.Add(new FileEntry(info.Name, info.FullName, isDir, isDir ? 0 : ((FileInfo)info).Length,
-                        new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero), ""));
+                    entries.Add(Entry(info));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* skip the entry */ }
             }
@@ -58,6 +82,20 @@ public static class LocalFs
         entries = entries.OrderByDescending(e => e.IsDir).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var parent = dir.Parent?.FullName ?? "";
         return new BrowseResult(dir.FullName, parent, entries);
+    }
+
+    public static FileEntry Entry(string path)
+    {
+        var full = Path.GetFullPath(path);
+        FileSystemInfo info = Directory.Exists(full) ? new DirectoryInfo(full) : new FileInfo(full);
+        if (!info.Exists) throw new FileNotFoundException("File not found: " + full);
+        return Entry(info);
+    }
+
+    private static FileEntry Entry(FileSystemInfo info)
+    {
+        var isDir = (info.Attributes & FileAttributes.Directory) != 0;
+        return new FileEntry(info.Name, info.FullName, isDir, isDir ? 0 : ((FileInfo)info).Length, new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero), "");
     }
 
     public static void MakeDir(string path) => Directory.CreateDirectory(path);

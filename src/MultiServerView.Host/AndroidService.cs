@@ -41,7 +41,7 @@ internal sealed class AndroidService(VaultStore vault, Func<string, int, string,
         }
         catch (Exception ex)
         {
-            history.End(hid, false, $"{action} — {ex.Message}");
+            history.End(hid, false, $"{action} — {LogSecrets.Hide(ex.Message)}");
             throw;
         }
     }
@@ -64,7 +64,7 @@ internal sealed class AndroidService(VaultStore vault, Func<string, int, string,
         }
         catch (Exception ex)
         {
-            history.End(hid, false, $"{action} — {ex.Message}");
+            history.End(hid, false, $"{action} — {LogSecrets.Hide(ex.Message)}");
             throw;
         }
     }

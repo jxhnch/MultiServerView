@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MultiServerView.Core;
@@ -43,6 +44,7 @@ internal static class SelfTest
         var emitted = new List<string>();
         var platform = new LinuxPlatform(data, _ => Task.FromResult<string?>(null), _ => Task.FromResult<string?>(null), _ => false);
         using var bridge = HostBootstrap.Create(data, platform, e => { lock (emitted) emitted.Add(JsonSerializer.Serialize(e, Json.Options)); }, _ => new NoEmbeddedRdp());
+        bridge.ConfirmWithoutWindow = _ => true;
 
         var id = 0;
         async Task<JsonElement> Call(string method, object? args = null)
@@ -57,7 +59,7 @@ internal static class SelfTest
         try
         {
             var info = await Call("app.info");
-            Check("Platform is Linux with the system title bar", info.GetProperty("platform").GetString() == "linux" && !info.GetProperty("customTitleBar").GetBoolean());
+            Check("Platform is Linux or macOS with the system title bar", info.GetProperty("platform").GetString() == (OperatingSystem.IsMacOS() ? "macos" : "linux") && !info.GetProperty("customTitleBar").GetBoolean());
 
             await Call("vault.create", new { password = "selftest-password-1" });
             Check("Vault created", File.Exists(Path.Combine(data, "vault.msv")));
@@ -71,6 +73,26 @@ internal static class SelfTest
             var sealedText = secret.Protect("ghp_secret-token");
             Check("Secrets are stored encrypted (key file, mode 600)", !sealedText.Contains("ghp_") && secret.Unprotect(sealedText) == "ghp_secret-token" &&
                   (File.GetUnixFileMode(Path.Combine(data, "secret.key")) & (UnixFileMode.GroupRead | UnixFileMode.OtherRead)) == 0);
+
+            await Call("app.saveOpenTabs", new { tabs = new[] { new { kind = "session", servers = new[] { "some-id" } } }, active = 0 });
+            Check("Open tabs are remembered", (await Call("app.openTabs")).GetProperty("tabs")[0].GetProperty("servers")[0].GetString() == "some-id" && File.Exists(Path.Combine(data, "tabs.json")));
+
+            // Touch ID: a test machine has no fingerprint, so the key is created without that condition
+            if (AppContext.BaseDirectory.Contains(".app/Contents/MacOS"))
+            {
+                var touchId = await Call("vault.deviceStatus");
+                Check("Touch ID: known to the app, off by default", touchId.GetProperty("name").GetString() == "Touch ID" && !touchId.GetProperty("enabled").GetBoolean());
+                var device = TouchIdKeys.Create(biometric: false);
+                using var other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                using var devicePublic = P256Point.Import(device.PublicKey);
+                Check("Touch ID: key in the Secure Enclave works", TouchIdKeys.Agree(device.Handle, P256Point.Export(other)).SequenceEqual(other.DeriveRawSecretAgreement(devicePublic.PublicKey)));
+                var touchIdKeys = new TouchIdKeys(data);
+                touchIdKeys.WriteSession([1, 2, 3]);
+                touchIdKeys.WriteSession([4, 5, 6, 7]);
+                Check("Touch ID: session memory can be replaced and read", touchIdKeys.ReadSession()?.SequenceEqual(new byte[] { 4, 5, 6, 7 }) == true);
+                touchIdKeys.ClearSession();
+                Check("Touch ID: session memory is cleared", touchIdKeys.ReadSession() == null);
+            }
 
             // vault source: a folder, changes are saved there by themselves
             var sourceDir = Path.Combine(dir, "source-folder");
@@ -98,7 +120,7 @@ internal static class SelfTest
             Check("Local files: create, rename, list", listing.GetProperty("entries").EnumerateArray().Any(e => e.GetProperty("name").GetString() == "b.txt"));
 
             // MCP server over real HTTP
-            await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpEnabled = true, mcpPort = 47689, mcpToken = "" });
+            await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpLocalFiles = true, mcpEnabled = true, mcpPort = 47689, mcpToken = "" });
             var token = (await Call("settings.get")).GetProperty("mcpToken").GetString() ?? "";
             using var http = new HttpClient();
             using var req = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:47689/mcp") { Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json") };
@@ -133,12 +155,13 @@ internal static class SelfTest
             var added = await Tool("add_host", new { name = "mcp-host", host = "10.1.1.1", protocol = "rdp", username = "Administrator", password = "secret-pw-123", tags = new[] { "a", "b" } });
             Check("MCP tools: add_host works and does not echo the password", !added.IsError && added.Text.Contains("mcp-host") && added.Text.Contains("\"port\":3389") && !added.Text.Contains("secret-pw-123") && added.Text.Contains("hasPassword"), added.Text);
             var stored = (await Call("servers.list")).EnumerateArray().First(x => x.GetProperty("name").GetString() == "mcp-host");
-            Check("MCP tools: the password is saved in the vault", stored.GetProperty("password").GetString() == "secret-pw-123");
+            Check("MCP tools: the password is saved in the vault", !stored.TryGetProperty("password", out _) && stored.GetProperty("hasPassword").GetBoolean()
+                  && (await Call("servers.password", new { id = stored.GetProperty("id").GetString() })).GetProperty("password").GetString() == "secret-pw-123");
             var got = await Tool("get_host", new { host = "mcp-host" });
             Check("MCP tools: get_host hides the password", got.Text.Contains("\"hasPassword\":true") && !got.Text.Contains("secret-pw-123"));
             var upd = await Tool("update_host", new { target = "mcp-host", notes = "changed", workspace = "ws1" });
             Check("MCP tools: update_host keeps the other fields", upd.Text.Contains("changed") && upd.Text.Contains("ws1") && upd.Text.Contains("Administrator"));
-            Check("MCP tools: the password survives update_host", (await Call("servers.list")).EnumerateArray().First(x => x.GetProperty("name").GetString() == "mcp-host").GetProperty("password").GetString() == "secret-pw-123");
+            Check("MCP tools: the password survives update_host", (await Call("servers.password", new { id = stored.GetProperty("id").GetString() })).GetProperty("password").GetString() == "secret-pw-123");
             Check("MCP tools: delete_host", !(await Tool("delete_host", new { host = "mcp-host" })).IsError && !(await Call("servers.list")).EnumerateArray().Any(x => x.GetProperty("name").GetString() == "mcp-host"));
             var lf = Path.Combine(local, "mcp-note.txt");
             await Tool("local_write_file", new { path = lf, content = "hello from the AI" });
@@ -150,7 +173,7 @@ internal static class SelfTest
             // read-only mode and the workspace limit must cover the AI tools too
             await Call("servers.save", new { name = "ws-a", host = "10.9.0.1", protocol = "ssh", username = "u", workspace = "Allowed" });
             await Call("servers.save", new { name = "ws-b", host = "10.9.0.2", protocol = "ssh", username = "u", workspace = "Secret" });
-            async Task SaveMcp(bool readOnly, string[] workspaces) => await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpEnabled = true, mcpPort = 47689, mcpToken = token, mcpReadOnly = readOnly, mcpAllowedWorkspaces = workspaces });
+            async Task SaveMcp(bool readOnly, string[] workspaces) => await Call("settings.save", new { sshKeepAliveSeconds = 30, sshConnectTimeoutSeconds = 15, rdpColorDepth = 32, rdpClipboard = true, rdpDrives = false, rdpDynamicResize = true, rdpWarnOnCertificate = false, mcpLocalFiles = true, mcpEnabled = true, mcpPort = 47689, mcpToken = token, mcpReadOnly = readOnly, mcpAllowedWorkspaces = workspaces });
             await SaveMcp(true, []);
             string ListNow()
             {

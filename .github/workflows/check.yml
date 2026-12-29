@@ -1,6 +1,6 @@
 name: Check
 
-# Only for pull requests (and manual runs): tests on both systems, plus a build of the Windows and the Linux app.
+# Only for pull requests (and manual runs): tests on both systems, plus a build of the Windows, Linux and macOS app.
 # No artifacts and no installer. Pushes to main build nothing; releases are built by the Release workflow
 # when a version tag is pushed.
 
@@ -26,10 +26,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
+      - name: Start a local SSH server for the integration tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo scripts/test-sshd.sh "$RUNNER_TEMP/sshtest" "$USER"
+          echo "MSV_SSH_TEST_DIR=$RUNNER_TEMP/sshtest" >> "$GITHUB_ENV"
       - run: dotnet test tests/MultiServerView.Core.Tests -c Release
 
   windows-app:
@@ -37,13 +42,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
-      - uses: actions/setup-node@v4
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - name: Build UI (type check + bundle)
@@ -58,13 +63,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 8.0.x
-      - uses: actions/setup-node@v4
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - name: Build UI (type check + bundle)
@@ -80,3 +85,52 @@ jobs:
         run: |
           ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
           ./out/msv/msv --version
+
+  macos-app:
+    name: macOS app builds, starts and is packaged
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Tests (Core, on macOS)
+        run: dotnet test tests/MultiServerView.Core.Tests -c Release
+      - name: Build UI (type check + bundle)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: Publish macOS app
+        run: dotnet publish src/MultiServerView.Linux -c Release -r osx-arm64 --self-contained true -o out/msv
+      - name: Publish msv (command line tool)
+        run: dotnet publish src/MultiServerView.Cli -c Release -r osx-arm64 --self-contained true -o out/msv
+      - name: Self-test (no window)
+        run: |
+          ./out/msv/multiserverview --selftest "$RUNNER_TEMP/selftest"
+          ./out/msv/msv --version
+      - name: Tool for a nice disk image
+        run: brew install create-dmg
+      - name: Build .app, .zip and .dmg
+        run: bash packaging/macos/build-app.sh out/msv 0.0.0 arm64 dist
+      - name: Start the packaged app once
+        run: |
+          unzip -q dist/MultiServerView-0.0.0-macos-arm64.zip -d unpacked
+          MSV_DATA_DIR="$RUNNER_TEMP/appdata" unpacked/MultiServerView.app/Contents/MacOS/multiserverview --selftest "$RUNNER_TEMP/selftest2"
+      - name: Build the Intel (x64) package too
+        run: |
+          dotnet publish src/MultiServerView.Linux -c Release -r osx-x64 --self-contained true -o out/msv-x64
+          dotnet publish src/MultiServerView.Cli -c Release -r osx-x64 --self-contained true -o out/msv-x64
+          bash packaging/macos/build-app.sh out/msv-x64 0.0.0 x64 dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-test-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

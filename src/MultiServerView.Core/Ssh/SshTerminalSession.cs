@@ -83,15 +83,17 @@ public sealed class SshTerminalSession : ITerminalSession
         if (_client is not { } c || Volatile.Read(ref _closedRaised) != 0) return;
         try
         {
-            // IsConnected can stay true after the server went away; sending a keep-alive fails then
+            // only a look at the state: a call that sends (keep-alive) can wait for a dead network, and a timer thread that
+            // waits is one pool thread less every five seconds. SSH.NET sends its own keep-alives anyway.
             if (!c.IsConnected) RaiseClosed("the connection was lost");
-            else c.SendKeepAlive();
         }
-        catch (Exception ex) when (ex is SshException or ObjectDisposedException or InvalidOperationException or IOException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is SshException or ObjectDisposedException or InvalidOperationException or NullReferenceException)
         {
             RaiseClosed("the connection was lost");
         }
     }
+
+    private readonly object _writeGate = new();
 
     public void Write(byte[] data)
     {
@@ -99,8 +101,12 @@ public sealed class SshTerminalSession : ITerminalSession
         if (shell == null) return;
         try
         {
-            shell.Write(data, 0, data.Length);
-            shell.Flush();
+            // the window and the AI tools can write at the same time, and the stream sends its buffer twice then
+            lock (_writeGate)
+            {
+                shell.Write(data, 0, data.Length);
+                shell.Flush();
+            }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or SshException or IOException)
         {

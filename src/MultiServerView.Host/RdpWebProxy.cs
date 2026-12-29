@@ -149,22 +149,87 @@ public sealed class RdpWebProxy : IDisposable
             return;
         }
 
-        using var tcp = new TcpClient { NoDelay = true };
-        Stream network;
-        byte[] x224Response;
-        SslStream tls;
-        byte[] cert;
+        Target server;
+        try { server = await ConnectAsync(req.X224, host, port, pinHost, pinPort, ct); }
+        catch (Exception ex)
+        {
+            await SendAsync(ws, RdpCleanPath.EncodeError(502, ex.Message), ct);
+            return;
+        }
+
+        var (tls, x224Response, cert) = (server.Tls, server.X224Response, server.Certificate);
+        using (server)
+        {
+            await SendAsync(ws, RdpCleanPath.EncodeResponse(x224Response, cert, $"{host}:{port}"), ct);
+
+            // From here on only relay bytes.
+            using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var up = Task.Run(async () =>
+            {
+                var buffer = new byte[16 * 1024];
+                while (!relayCts.IsCancellationRequested)
+                {
+                    var r = await ws.ReceiveAsync(buffer.AsMemory(), relayCts.Token);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    await tls.WriteAsync(buffer.AsMemory(0, r.Count), relayCts.Token);
+                    if (r.EndOfMessage) await tls.FlushAsync(relayCts.Token);
+                }
+            });
+            var down = Task.Run(async () =>
+            {
+                var buffer = new byte[16 * 1024];
+                while (!relayCts.IsCancellationRequested)
+                {
+                    var n = await tls.ReadAsync(buffer, relayCts.Token);
+                    if (n == 0) break;
+                    await SendAsync(ws, buffer.AsMemory(0, n), relayCts.Token);
+                }
+            });
+            await Task.WhenAny(up, down);
+            relayCts.Cancel();
+            try { await Task.WhenAll(up, down); } catch (Exception) { /* ended */ }
+        }
+    }
+
+    private sealed record Target(TcpClient Tcp, SslStream Tls, byte[] X224Response, byte[] Certificate) : IDisposable
+    {
+        public void Dispose()
+        {
+            Tls.Dispose();
+            Tcp.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Opens the connection up to the TLS handshake and closes it again. The RDP client in the page only learns "bad gateway" when
+    /// something is wrong; this way the caller gets the real reason and an unknown certificate can be confirmed before connecting.
+    /// Returns true when the server chose CredSSP (Windows with NLA) and false when it chose plain TLS (xrdp).
+    /// </summary>
+    public async Task<bool> CheckServerAsync(string host, int port, string? pinHost = null, int? pinPort = null)
+    {
+        byte[] request = { 3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0 }; // X.224 connection request: TLS or CredSSP
+        using var server = await ConnectAsync(request, host, port, pinHost ?? host, pinPort ?? port, _cts.Token);
+        return SelectsCredSsp(server.X224Response);
+    }
+
+    private static bool SelectsCredSsp(byte[] x224Response) =>
+        x224Response.Length < 19 || x224Response[11] != 2 || (BitConverter.ToUInt32(x224Response, 15) & ~1u) != 0;
+
+    private async Task<Target> ConnectAsync(byte[] x224Request, string host, int port, string pinHost, int pinPort, CancellationToken ct)
+    {
         var certProblem = "";
+        var tcp = new TcpClient { NoDelay = true };
+        SslStream? tls = null;
         try
         {
             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             connectCts.CancelAfter(TimeSpan.FromSeconds(15));
             await tcp.ConnectAsync(host, port, connectCts.Token);
-            network = tcp.GetStream();
+            var network = tcp.GetStream();
 
             // X.224 connection request / confirm (TPKT framed, still in clear text)
-            await network.WriteAsync(req.X224, connectCts.Token);
-            x224Response = await ReadTpktAsync(network, connectCts.Token);
+            await network.WriteAsync(x224Request, connectCts.Token);
+            var x224Response = await ReadTpktAsync(network, connectCts.Token);
 
             tls = new SslStream(network, false);
             await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
@@ -177,7 +242,13 @@ public sealed class RdpWebProxy : IDisposable
                     if (errors == SslPolicyErrors.None) return true;
                     if (_checkCertificate == null) return false;
                     var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(remoteCert.GetRawCertData())).TrimEnd('=');
-                    if (_checkCertificate("rdp/" + pinHost, pinPort, fingerprint) == HostKeyTrust.Mismatch)
+                    var trust = _checkCertificate("rdp/" + pinHost, pinPort, fingerprint);
+                    if (trust == HostKeyTrust.Unconfirmed)
+                    {
+                        certProblem = VaultStore.UnknownHostMessage("rdp/" + pinHost, pinPort);
+                        return false;
+                    }
+                    if (trust == HostKeyTrust.Mismatch)
                     {
                         certProblem = $"The RDP certificate of {pinHost} changed. Remove \"rdp/{pinHost}:{pinPort}\" on Known hosts if expected.";
                         return false;
@@ -185,44 +256,14 @@ public sealed class RdpWebProxy : IDisposable
                     return true;
                 },
             }, connectCts.Token);
-            cert = tls.RemoteCertificate?.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert) ?? throw new InvalidOperationException("The server sent no certificate.");
+            var cert = tls.RemoteCertificate?.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert) ?? throw new InvalidOperationException("The server sent no certificate.");
+            return new Target(tcp, tls, x224Response, cert);
         }
         catch (Exception ex)
         {
-            var errMsg = !string.IsNullOrEmpty(certProblem) ? certProblem : ex is OperationCanceledException ? "Connection timed out." : ex.Message;
-            await SendAsync(ws, RdpCleanPath.EncodeError(502, errMsg), ct);
-            return;
-        }
-
-        using (tls)
-        {
-            await SendAsync(ws, RdpCleanPath.EncodeResponse(x224Response, cert, $"{host}:{port}"), ct);
-
-            // From here on only relay bytes.
-            using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var up = Task.Run(async () =>
-            {
-                while (!relayCts.IsCancellationRequested)
-                {
-                    var msg = await ReceiveMessageAsync(ws, relayCts.Token);
-                    if (msg == null) break;
-                    await tls.WriteAsync(msg, relayCts.Token);
-                    await tls.FlushAsync(relayCts.Token);
-                }
-            });
-            var down = Task.Run(async () =>
-            {
-                var buffer = new byte[16 * 1024];
-                while (!relayCts.IsCancellationRequested)
-                {
-                    var n = await tls.ReadAsync(buffer, relayCts.Token);
-                    if (n == 0) break;
-                    await SendAsync(ws, buffer.AsMemory(0, n).ToArray(), relayCts.Token);
-                }
-            });
-            await Task.WhenAny(up, down);
-            relayCts.Cancel();
-            try { await Task.WhenAll(up, down); } catch (Exception) { /* ended */ }
+            tls?.Dispose();
+            tcp.Dispose();
+            throw new InvalidOperationException(certProblem.Length > 0 ? certProblem : ex is OperationCanceledException ? "Connection timed out." : ex.Message, ex);
         }
     }
 
@@ -253,7 +294,7 @@ public sealed class RdpWebProxy : IDisposable
         }
     }
 
-    private static Task SendAsync(WebSocket ws, byte[] data, CancellationToken ct) =>
+    private static ValueTask SendAsync(WebSocket ws, ReadOnlyMemory<byte> data, CancellationToken ct) =>
         ws.SendAsync(data, WebSocketMessageType.Binary, true, ct);
 }
 

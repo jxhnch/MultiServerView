@@ -14,16 +14,14 @@ public sealed class AutoSync : IDisposable
     private readonly VaultStore _store;
     private readonly SourceService _source;
     private readonly Action<object> _emit;
-    private readonly Action _onReplaced;
     private readonly System.Threading.Timer _pushTimer;
     private readonly System.Threading.Timer _pollTimer;
 
-    public AutoSync(VaultStore store, SourceService source, Action<object> emit, Action onReplaced)
+    public AutoSync(VaultStore store, SourceService source, Action<object> emit)
     {
         _store = store;
         _source = source;
         _emit = emit;
-        _onReplaced = onReplaced;
         _pushTimer = new System.Threading.Timer(_ => _ = PushQuietlyAsync(), null, Timeout.Infinite, Timeout.Infinite);
         _pollTimer = new System.Threading.Timer(_ => _ = RefreshQuietlyAsync(), null, TimeSpan.FromSeconds(45), TimeSpan.FromSeconds(45));
         _store.Changed += OnChanged;
@@ -75,16 +73,24 @@ public sealed class AutoSync : IDisposable
         return outcome;
     }
 
+    /// <summary>
+    /// A newer vault from another device is taken over before it is opened, but a source that does not answer must not keep the
+    /// user waiting: after <paramref name="patience"/> the copy on this PC is used.
+    /// </summary>
+    public async Task RefreshBeforeUnlockAsync(TimeSpan patience)
+    {
+        using var stop = new CancellationTokenSource(patience);
+        var refresh = Task.Run(() => _source.RefreshAsync(stop.Token));
+        try { Handle(await refresh.WaitAsync(patience + TimeSpan.FromMilliseconds(500))); }
+        catch (Exception) { _ = refresh.ContinueWith(t => t.Exception, TaskScheduler.Default); }
+    }
+
     private void Handle(RefreshOutcome outcome)
     {
         switch (outcome)
         {
             case RefreshOutcome.Pulled when _store.IsUnlocked:
                 _emit(new { @event = "vault.changed" });
-                break;
-            case RefreshOutcome.KeyChanged:
-                _onReplaced();
-                _emit(new { @event = "vault.replaced" });
                 break;
         }
         EmitStatus(_source.Status);

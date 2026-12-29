@@ -24,6 +24,7 @@ internal sealed class ConsoleRaw : IDisposable
     private uint _oldIn, _oldOut, _oldCp, _oldOutCp;
     private string? _unixSettings;
     private bool _active;
+    private readonly List<PosixSignalRegistration> _signals = new();
 
     /// <summary>true = this is a real terminal (not a pipe or a file).</summary>
     public static bool IsInteractive => !Console.IsInputRedirected && !Console.IsOutputRedirected;
@@ -51,6 +52,9 @@ internal sealed class ConsoleRaw : IDisposable
         _active = true;
         // if the program is ended in another way, the terminal must not stay in raw mode
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Dispose();
+        // .NET 10 no longer raises ProcessExit for these signals
+        foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGHUP })
+            _signals.Add(PosixSignalRegistration.Create(signal, _ => Dispose()));
     }
 
     private static string? Stty(string arguments)

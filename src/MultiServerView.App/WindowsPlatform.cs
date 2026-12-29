@@ -15,8 +15,9 @@ internal sealed class WindowsPlatform : IHostPlatform
     private readonly Func<string, Task<string?>> _pickFolder;
     private readonly Func<string, bool> _window;
 
-    public WindowsPlatform(Func<string, Task<string?>> pickSavePath, Func<string, Task<string?>> pickFolder, Func<string, bool> window)
+    public WindowsPlatform(Func<string, Task<string?>> pickSavePath, Func<string, Task<string?>> pickFolder, Func<string, bool> window, string dataDir)
     {
+        DeviceKeys = new WindowsHelloKeys(dataDir);
         _pickSavePath = pickSavePath;
         _pickFolder = pickFolder;
         _window = window;
@@ -26,10 +27,12 @@ internal sealed class WindowsPlatform : IHostPlatform
     public IBrowserController? Browser { get; set; }
 
     /// <summary>Set by the window: runs the drag on the UI thread.</summary>
-    public Func<Func<IReadOnlyList<string>>, Task<FileDragResult>>? FileDrag { get; set; }
-    public Task<FileDragResult>? StartFileDragAsync(Func<IReadOnlyList<string>> materialize) => FileDrag?.Invoke(materialize);
+    public Func<FileDrag, Task<FileDragResult>>? FileDrag { get; set; }
+    public bool CanDragFiles => true;
+    public Task<FileDragResult> DragFilesAsync(FileDrag drag) => FileDrag!(drag);
     public bool CustomTitleBar => true;
     public ISecretProtector Secrets { get; } = new DpapiProtector();
+    public IDeviceKeys DeviceKeys { get; }
 
     /// <summary>Installed by the setup wizard (an uninstaller sits next to the exe) - otherwise it is the portable ZIP.</summary>
     public bool CanSelfUpdate => Directory.EnumerateFiles(AppContext.BaseDirectory, "unins*.exe").Any();

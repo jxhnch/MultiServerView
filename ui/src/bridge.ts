@@ -1,7 +1,8 @@
 import type { Credentials } from './PasswordPrompt';
+import { isMac } from './platform';
 import {
-  DEFAULT_PORT,
   type AndroidDeviceInfo,
+  DEFAULT_PORT,
   type BrowseResult,
   type FileStat,
   type FileEntry,
@@ -47,13 +48,19 @@ export type HostEvent =
   | { event: 'ssh.info'; sessionId: string; message: string }
   /** A recording of the terminal started (path) or stopped (path null, saved = the finished file). */
   | { event: 'ssh.recording'; sessionId: string; path: string | null; saved: string | null }
+  | { event: 'rdp.fullscreen'; sessionId: string; active: boolean }
   | { event: 'rdp.status'; sessionId: string; state: 'connecting' | 'connected' | 'disconnected'; message: string }
   | { event: 'web.status'; sessionId: string; state: '' | 'connecting' | 'connected' | 'error'; message: string; url: string; canGoBack: boolean; canGoForward: boolean }
   | { event: 'source.status'; kind: string; state: 'local' | 'ready' | 'pending' | 'conflict' | 'error'; message: string; lastSaved?: string | null }
-  | { event: 'vault.replaced' }
+  | { event: 'confirm.request'; requestId: string; title: string; message: string; confirm: string }
   | { event: 'forward.status'; ruleId: string; running: boolean; error: string | null }
   | { event: 'sftp.progress'; sessionId: string; transferId: string; name: string; done: number; total: number; finished: boolean }
+  /** Server files dragged into another program: the download after the drop. */
+  | { event: 'sftp.handover'; sessionId: string; transferId: string; state: 'running' | 'done' | 'error'; error: string | null }
+  /** A drag that has left the window: position in the page. */
+  | { event: 'sftp.dragMoved'; transferId: string; x: number; y: number; inside: boolean }
   | { event: 'sftp.externalSaved'; sessionId: string; name: string; error: string | null }
+  | { event: 'sftp.externalLost'; name: string; folder: string; error: string }
   | { event: 'window.state'; maximized: boolean }
   | { event: 'mcp.status'; running: boolean; error: string | null }
   | { event: 'mcp.activity' }
@@ -96,11 +103,14 @@ export function fromB64(b64: string): Uint8Array {
 
 interface Transport {
   post(message: unknown): void;
+  /** Sends dropped files along, so that the host learns their paths (Windows). */
+  postFiles?(message: unknown, files: File[]): void;
   onMessage(listener: (data: unknown) => void): void;
 }
 
 interface WebView2Api {
   postMessage(message: unknown): void;
+  postMessageWithAdditionalObjects(message: unknown, objects: File[]): void;
   addEventListener(type: 'message', listener: (e: MessageEvent) => void): void;
 }
 interface PhotinoApi {
@@ -123,6 +133,7 @@ function findTransport(): Transport | null {
   if (webview)
     return {
       post: (m) => webview.postMessage(m),
+      postFiles: (m, files) => webview.postMessageWithAdditionalObjects(m, files),
       onMessage: (l) => webview.addEventListener('message', (e) => l(e.data)),
     };
   const photino = w.external;
@@ -163,11 +174,12 @@ if (transport) {
   });
 }
 
-function callNative<T>(method: string, params?: unknown): Promise<T> {
+function callNative<T>(method: string, params?: unknown, files?: File[]): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    transport!.post({ id, method, params });
+    if (files && transport!.postFiles) transport!.postFiles({ id, method, params }, files);
+    else transport!.post({ id, method, params });
   });
 }
 
@@ -207,7 +219,7 @@ function loadMock(): MockState {
     snippets: [],
     forwards: [],
     history: [],
-    settings: { sshKeepAliveSeconds: 30, sshConnectTimeoutSeconds: 15, recordSessions: false, recordFolder: '', rdpColorDepth: 32, rdpClipboard: true, rdpDrives: false, rdpDynamicResize: true, rdpWarnOnCertificate: false, mcpEnabled: false, mcpPort: 7676, mcpToken: '', mcpReadOnly: false, mcpAllowedWorkspaces: [] },
+    settings: { sshKeepAliveSeconds: 30, sshConnectTimeoutSeconds: 15, recordSessions: false, recordFolder: '', rdpColorDepth: 32, rdpClipboard: true, rdpDrives: false, rdpDynamicResize: true, rdpWarnOnCertificate: true, mcpEnabled: false, mcpPort: 7676, mcpToken: '', mcpReadOnly: false, mcpLocalFiles: false, mcpAllowedWorkspaces: [] },
     source: { configured: false, mode: 'local', folder: '', url: '', anonKey: '', email: '', hasPassword: false, lastSaved: null },
   };
 }
@@ -220,12 +232,13 @@ const persistMock = () => {
   }
 };
 
+const withoutPassword = ({ password, ...rest }: Server): Server => ({ ...rest, hasPassword: !!password });
+
 function demoServers(): Server[] {
   const mk = (s: Partial<Server> & Pick<Server, 'name' | 'host' | 'protocol'>): Server => ({
     id: crypto.randomUUID(),
     port: DEFAULT_PORT[s.protocol],
     username: '',
-    password: '',
     auth: 'password',
     keyId: '',
     identityId: '',
@@ -322,11 +335,17 @@ const remoteFs = mkFs('/', [
   ['/home', null], ['/home/demo', null], ['/home/demo/projects', null], ['/home/demo/backups', null],
   ['/home/demo/projects/app.py', 4210], ['/home/demo/projects/README.md', 1288], ['/home/demo/notes.txt', 612],
   ['/home/demo/deploy.sh', 934], ['/home/demo/backups/db-2026-11-01.sql.gz', 52_428_800], ['/home/demo/.bashrc', 3771],
+  ['/home/demo/projects/logo.png', 48_210], ['/home/demo/projects/docker-compose.yml', 1840], ['/home/demo/backups/www-2026-11-01.tar.gz', 318_767_104],
+  ['/home/demo/logs', null], ['/home/demo/logs/access.log', 8_912_004], ['/home/demo/logs/error.log', 20_480], ['/home/demo/public_html', null],
+  ['/home/demo/public_html/index.html', 5120], ['/home/demo/config.yaml', 2210],
 ]);
 const localFs = mkFs('\\', [
   ['C:\\Users', null], ['C:\\Users\\demo', null], ['C:\\Users\\demo\\Documents', null], ['C:\\Users\\demo\\Downloads', null],
   ['C:\\Users\\demo\\Documents\\quote.pdf', 184_320], ['C:\\Users\\demo\\Documents\\config.yaml', 2048],
   ['C:\\Users\\demo\\Downloads\\release.zip', 12_582_912],
+  ['C:\\Users\\demo\\Desktop', null], ['C:\\Users\\demo\\Pictures', null], ['C:\\Users\\demo\\Pictures\\team.jpg', 2_411_724],
+  ['C:\\Users\\demo\\config.yaml', 2048], ['C:\\Users\\demo\\index.html', 5400], ['C:\\Users\\demo\\invoice-2026-118.pdf', 184_320],
+  ['C:\\Users\\demo\\budget.xlsx', 38_912], ['C:\\Users\\demo\\setup.zip', 9_437_184],
 ]);
 const parentOf = (path: string, sep: string) => {
   const i = path.lastIndexOf(sep);
@@ -402,23 +421,39 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (params.password !== mock.password) throw new Error('Wrong password.');
       mock.unlocked = true;
       return null;
+    case 'vault.deviceStatus':
+      return mockDevice();
+    case 'vault.deviceEnable':
+      need();
+      localStorage.setItem('msv-mock-device', '1');
+      return mockDevice();
+    case 'vault.deviceDisable':
+      localStorage.removeItem('msv-mock-device');
+      return mockDevice();
+    case 'vault.deviceUnlock':
+      mock.unlocked = true;
+      return { unlocked: true };
     case 'vault.lock':
       mock.unlocked = false;
       return null;
 
     case 'servers.list':
       need();
-      return mock.servers;
+      return mock.servers.map(withoutPassword);
+    case 'servers.password':
+      need();
+      return { password: mock.servers.find((x) => x.id === params.id)?.password ?? '' };
     case 'servers.save': {
       need();
-      const s = { ...(params as Server) };
+      const { copyPasswordFrom, ...given } = params as Server & { copyPasswordFrom?: string };
+      const s: Server = { ...given, password: given.password ?? mock.servers.find((x) => x.id === (copyPasswordFrom || given.id))?.password ?? '' };
       if (!s.id) s.id = crypto.randomUUID();
       if (!s.port) s.port = DEFAULT_PORT[s.protocol];
       const i = mock.servers.findIndex((x) => x.id === s.id);
       if (i >= 0) mock.servers[i] = s;
       else mock.servers.push(s);
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'servers.delete':
       need();
@@ -431,7 +466,7 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (!s) throw new Error('Server not found.');
       s.lastUsed = new Date().toISOString();
       persistMock();
-      return s;
+      return withoutPassword(s);
     }
     case 'hosts.forget':
       return null;
@@ -518,6 +553,14 @@ async function callMock(method: string, params: any): Promise<unknown> {
       setTimeout(() => dispatch({ event: 'ssh.recording', sessionId: params.sessionId, path, saved: path ? null : 'C:\\Users\\demo\\Documents\\MultiServerView\\Recordings\\demo.log' }), 0);
       return { path };
     }
+    case 'keys.export':
+      return { saved: true, path: `C:\\Users\\demo\\${params.part === 'private' ? 'id_demo' : 'id_demo.pub'}` };
+    case 'proxmox.refreshIps':
+      return { updated: 0, stillWithout: 0 };
+    case 'workspaces.list':
+      return [];
+    case 'workspaces.reorder':
+      return null;
     case 'knownhosts.import':
       return { added: 0, alreadyKnown: 0, conflicts: 0, skipped: 0, hashed: 0 };
     case 'ssh.showRecordFolder':
@@ -581,17 +624,32 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return null;
     case 'web.open':
       return onlyNative('The integrated browser');
+    case 'web.navigate':
+      return onlyNative('The integrated browser');
     case 'web.openExternal':
     case 'web.layout':
     case 'web.command':
     case 'web.close':
       return null;
+    case 'host.diagnose':
+      if (mock.servers.find((s) => s.id === params.serverId)?.name === 'homelab-win11')
+        return {
+          state: 'down',
+          message: '192.168.1.40 does not answer on port 3389.',
+          hint: 'Tailscale is not started on this computer. If you reach this host through Tailscale, start it.',
+          canStartTailscale: true,
+        };
+      return { state: 'unknown', message: '', hint: '', canStartTailscale: false };
+    case 'tailscale.start':
+      return onlyNative('Tailscale');
     case 'rdp.open':
       return onlyNative('RDP');
     case 'rdp.layout':
     case 'rdp.close':
     case 'rdp.suspend':
       return null;
+    case 'rdp.external':
+      return onlyNative('The RDP client');
     case 'teamviewer.open':
       return onlyNative('TeamViewer');
     case 'vms.status':
@@ -617,9 +675,16 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (params.action === 'status') return { supported: false, path: '', exists: false, configured: false, upToDate: false };
       return onlyNative('Configuring AI tools');
     case 'app.info':
-      return { platform: 'browser', customTitleBar: true, canSelfUpdate: false };
+      return { platform: 'browser', customTitleBar: true, canSelfUpdate: false, dragFiles: false };
+    case 'app.openTabs':
+      return JSON.parse(localStorage.getItem('msv-mock-tabs') ?? '{"tabs":[],"active":-1}');
+    case 'app.saveOpenTabs':
+      localStorage.setItem('msv-mock-tabs', JSON.stringify(params));
+      return null;
     case 'update.check':
       return { current: 'dev', available: false, version: '', notes: '', pageUrl: '', canInstall: false };
+    case 'update.finished':
+      return { version: null };
     case 'update.install':
       return onlyNative('Updating');
     case 'rdp.external':
@@ -956,6 +1021,12 @@ async function callMock(method: string, params: any): Promise<unknown> {
     case 'local.delete':
       for (const path of params.paths as string[]) fsDelete(localFs, path, '\\');
       return null;
+    case 'local.dropped':
+      return { paths: [] };
+    case 'local.entries':
+      return (params.paths as string[]).map((path) => localFs.get(path)).filter(Boolean);
+    case 'sftp.dragOut':
+      return { inside: false, x: 0, y: 0 };
     case 'local.browse':
       return fsList(localFs, params.path || 'C:\\Users\\demo', '\\');
     case 'local.roots':
@@ -983,16 +1054,47 @@ export interface Rect {
 
 /** What differs between the Windows and the Linux app. */
 export interface PlatformInfo {
-  platform: 'windows' | 'linux' | 'browser';
+  platform: 'windows' | 'linux' | 'macos' | 'browser';
   /** The app draws its own title bar and window buttons (Windows); otherwise the system title bar is used. */
   customTitleBar: boolean;
   canSelfUpdate: boolean;
+  /** Files can be dragged between this window and other programs. */
+  dragFiles: boolean;
 }
 
 let platformPromise: Promise<PlatformInfo> | null = null;
 /** Asked once; "browser" in the demo mode. */
 export const getPlatform = (): Promise<PlatformInfo> =>
-  (platformPromise ??= isNative ? api.appInfo().catch(() => ({ platform: 'windows' as const, customTitleBar: true, canSelfUpdate: false })) : Promise.resolve({ platform: 'browser' as const, customTitleBar: true, canSelfUpdate: false }));
+  (platformPromise ??= isNative ? api.appInfo().catch(() => ({ platform: 'windows' as const, customTitleBar: true, canSelfUpdate: false, dragFiles: false })) : Promise.resolve({ platform: 'browser' as const, customTitleBar: true, canSelfUpdate: false, dragFiles: false }));
+
+/** The open tabs as they are remembered for the next start: only the ids of the hosts. */
+export interface SavedTabs {
+  tabs: { kind: 'session' | 'sftp' | 'screen' | 'split'; servers: string[] }[];
+  /** Position of the shown tab, -1 for the host list. */
+  active: number;
+}
+
+/** Keys that wait until the ones before them have arrived, per terminal. */
+const inputs = new Map<string, { waiting: string[] }>();
+
+/** The host answers calls in parallel: keys sent one after the other could otherwise overtake each other. */
+async function sshInput(sessionId: string, data: string): Promise<void> {
+  const running = inputs.get(sessionId);
+  if (running) {
+    running.waiting.push(data);
+    return;
+  }
+  const queue = { waiting: [data] };
+  inputs.set(sessionId, queue);
+  try {
+    while (queue.waiting.length > 0 && inputs.get(sessionId) === queue) {
+      const text = queue.waiting.splice(0).map((part) => atob(part)).join('');
+      await call<void>('ssh.input', { sessionId, data: btoa(text) });
+    }
+  } finally {
+    if (inputs.get(sessionId) === queue) inputs.delete(sessionId);
+  }
+}
 
 export interface UpdateStatus {
   current: string;
@@ -1001,6 +1103,7 @@ export interface UpdateStatus {
   notes: string;
   pageUrl: string;
   canInstall: boolean;
+  installHint?: string;
 }
 
 export interface ImportOutcome {
@@ -1057,14 +1160,33 @@ const MOCK_VMWARE: Omit<VmwareVmInfo, 'imported'>[] = [
   { vmx: 'C:\\VMs\\ubuntu\\ubuntu.vmx', name: 'ubuntu', guestOs: 'ubuntu-64', os: 'ubuntu', protocol: 'ssh', connection: 'nat', running: false, ip: null },
 ];
 
+/**
+ * Unlocking with Windows Hello or Touch ID. `name` is empty on systems without it, `ready` is false after a restart until
+ * the vault was unlocked once with the master password.
+ */
+export type DeviceUnlock = { name: string; available: boolean; enabled: boolean; ready: boolean };
+
+function mockDevice(): DeviceUnlock {
+  const on = localStorage.getItem('msv-mock-device') === '1';
+  return { name: isMac ? 'Touch ID' : 'Windows Hello', available: true, enabled: on, ready: on };
+}
+
+/** Why a host does not answer (see HostDiagnosis.cs). */
+export type HostDiagnosis = { state: 'up' | 'closed' | 'down' | 'unknown'; message: string; hint: string; canStartTailscale: boolean };
+
 export const api = {
   vaultStatus: () => call<{ exists: boolean; unlocked: boolean }>('vault.status'),
   vaultCreate: (password: string) => call<void>('vault.create', { password }),
   vaultUnlock: (password: string) => call<void>('vault.unlock', { password }),
   vaultLock: () => call<void>('vault.lock'),
+  deviceStatus: () => call<DeviceUnlock>('vault.deviceStatus'),
+  deviceUnlock: () => call<{ unlocked: boolean }>('vault.deviceUnlock'),
+  deviceEnable: () => call<DeviceUnlock>('vault.deviceEnable'),
+  deviceDisable: () => call<DeviceUnlock>('vault.deviceDisable'),
 
   serversList: () => call<Server[]>('servers.list'),
-  serversSave: (s: Server) => call<Server>('servers.save', s),
+  serversSave: (s: Server, copyPasswordFrom?: string) => call<Server>('servers.save', { ...s, copyPasswordFrom }),
+  serversPassword: (id: string) => call<{ password: string }>('servers.password', { id }),
   serversDelete: (id: string) => call<void>('servers.delete', { id }),
   serversTouch: (id: string) => call<Server>('servers.touch', { id }),
   hostsForget: (id: string) => call<void>('hosts.forget', { id }),
@@ -1073,6 +1195,8 @@ export const api = {
   keysList: () => call<KeyInfo[]>('keys.list'),
   keysSave: (k: { id?: string; name: string; privateKey?: string; passphrase?: string }) => call<KeyInfo>('keys.save', k),
   keysDelete: (id: string) => call<void>('keys.delete', { id }),
+  /** Saves the private key or the public key line as a file (a save dialog asks where). */
+  keysExport: (id: string, part: 'private' | 'public') => call<{ saved: boolean; path?: string }>('keys.export', { id, part }),
   keysGenerate: (k: { name: string; type: 'ed25519' | 'rsa'; bits?: number; comment?: string }) => call<KeyInfo>('keys.generate', k),
   keysInstall: (k: { keyId: string; serverId: string; switchHost?: boolean } & Credentials) => call<void>('keys.install', k),
 
@@ -1081,6 +1205,8 @@ export const api = {
   /** The user's order of the sections of the host list. */
   groupsList: () => call<string[]>('groups.list'),
   groupsReorder: (keys: string[]) => call<void>('groups.reorder', { keys }),
+  workspacesList: () => call<string[]>('workspaces.list'),
+  workspacesReorder: (names: string[]) => call<void>('workspaces.reorder', { names }),
   /** Puts hosts into a group; workspace undefined = each stays in its own, order = the target section's new order. */
   serversPlace: (ids: string[], workspace: string | undefined, group: string, order: string[] = []) =>
     call<number>('servers.place', { ids, setWorkspace: workspace !== undefined, workspace: workspace ?? '', group, order }),
@@ -1088,27 +1214,39 @@ export const api = {
   serversBulkLogin: (ids: string[], login: BulkLogin) => call<{ changed: number; skipped: number }>('servers.bulkLogin', { ids, ...login }),
   serversDeleteMany: (ids: string[]) => call<number>('servers.deleteMany', { ids }),
 
-  sshOpen: (sessionId: string, serverId: string, cols: number, rows: number, cred?: Credentials) =>
-    call<void>('ssh.open', { sessionId, serverId, cols, rows, ...cred }),
+  sshOpen: (sessionId: string, serverId: string, cols: number, rows: number, cred?: Credentials) => {
+    inputs.delete(sessionId);
+    return call<void>('ssh.open', { sessionId, serverId, cols, rows, ...cred });
+  },
   shellList: () => call<{ id: string; name: string }[]>('shell.list'),
   shellOpen: (sessionId: string, shell: string, cols: number, rows: number) => call<void>('shell.open', { sessionId, shell, cols, rows }),
-  sshInput: (sessionId: string, data: string) => call<void>('ssh.input', { sessionId, data }),
+  sshInput,
   sshResize: (sessionId: string, cols: number, rows: number) => call<void>('ssh.resize', { sessionId, cols, rows }),
-  sshClose: (sessionId: string) => call<void>('ssh.close', { sessionId }),
+  sshClose: (sessionId: string) => {
+    inputs.delete(sessionId);
+    return call<void>('ssh.close', { sessionId });
+  },
 
   vncOpen: (serverId: string, sessionId: string) => call<{ url: string; username: string; password: string }>('vnc.open', { serverId, sessionId }),
   vncClose: (sessionId: string) => call<void>('vnc.close', { sessionId }),
   scrcpyOpen: (serverId: string, sessionId: string) => call<{ url: string }>('scrcpy.open', { serverId, sessionId }),
   scrcpyClose: (sessionId: string) => call<void>('scrcpy.close', { sessionId }),
-  webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
+  webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; address: string; origin: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
   webLayout: (sessionId: string, bounds: Rect, visible: boolean) => call<void>('web.layout', { sessionId, ...bounds, visible }),
   webCommand: (sessionId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'go' | 'external', url = '') =>
     call<void>('web.command', { sessionId, command, url }),
-  webOpenExternal: (sessionId: string) => call<void>('web.openExternal', { sessionId }),
+  /** url is empty when the address belongs to another site. */
+  webNavigate: (sessionId: string, url: string, typed: boolean) => call<{ url: string; address: string }>('web.navigate', { sessionId, url, typed }),
+  webOpenExternal: (sessionId: string, url: string) => call<void>('web.openExternal', { sessionId, url }),
   webClose: (sessionId: string) => call<void>('web.close', { sessionId }),
 
+  hostDiagnose: (serverId: string) => call<HostDiagnosis>('host.diagnose', { serverId }),
+  tailscaleStart: () => call<{ state: string }>('tailscale.start'),
   rdpOpen: (sessionId: string, serverId: string, r: Rect) => call<void>('rdp.open', { sessionId, serverId, ...r }),
-  rdpLayout: (sessionId: string, r: Rect, visible: boolean) => call<void>('rdp.layout', { sessionId, ...r, visible }),
+  rdpLayout: (sessionId: string, r: Rect, visible: boolean, cutout: (Rect & { radius: number }) | null = null) => call<void>('rdp.layout', { sessionId, ...r, visible, cutout }),
+  rdpFullscreen: (sessionId: string) => call<void>('rdp.fullscreen', { sessionId }),
+  rdpKeys: (sessionId: string, combo: string) => call<void>('rdp.keys', { sessionId, combo }),
+  rdpType: (sessionId: string, text: string) => call<{ skipped: number }>('rdp.type', { sessionId, text }),
   rdpClose: (sessionId: string) => call<void>('rdp.close', { sessionId }),
   rdpSuspend: (suspended: boolean) => call<void>('rdp.suspend', { suspended }),
   rdpExternal: (serverId: string) => call<void>('rdp.external', { serverId }),
@@ -1132,11 +1270,14 @@ export const api = {
   /** Creates the recordings folder if needed and shows it in the file manager. */
   sshShowRecordFolder: () => call<void>('ssh.showRecordFolder'),
   mcpStatus: () => call<{ running: boolean; error: string | null }>('mcp.status'),
+  confirmReply: (requestId: string, ok: boolean) => call<void>('confirm.reply', { requestId, ok }),
   mcpScreenReply: (requestId: string, ok: boolean, result?: unknown, error?: string) => call<void>('mcp.screenReply', { requestId, ok, result, error }),
   mcpConfigure: (client: string, action: 'status' | 'add' | 'remove', workspace?: string) =>
     call<McpConfigStatus>('mcp.configure', { client, action, ...(workspace ? { workspace } : {}) }),
   mcpConfigureAll: () => call<Record<string, McpConfigStatus>>('mcp.configure', { client: '', action: 'statusAll' }),
   updateCheck: () => call<UpdateStatus>('update.check'),
+  /** The version the app was just updated to; only filled at the first start after an update. */
+  updateFinished: () => call<{ version: string | null }>('update.finished'),
   updateInstall: () => call<void>('update.install'),
 
   identitiesList: () => call<Identity[]>('identities.list'),
@@ -1189,8 +1330,11 @@ export const api = {
   sftpChmod: (sessionId: string, paths: string[], mode: number, recursive: boolean) => call<void>('sftp.chmod', { sessionId, paths, mode, recursive }),
   sftpChecksum: (sessionId: string, path: string) => call<{ sha256: string }>('sftp.checksum', { sessionId, path }),
   sftpOpenExternal: (sessionId: string, path: string) => call<void>('sftp.openExternal', { sessionId, path }),
-  /** Windows: starts a drag of the system with these server files; resolves when it ends. delivered = another program took them. */
-  sftpDragOut: (sessionId: string, paths: string[]) => call<{ delivered: boolean; error: string | null; inside: boolean; x: number; y: number }>('sftp.dragOut', { sessionId, paths }),
+  /** Continues a drag outside the window. Finished when the mouse button is released. */
+  sftpDragOut: (a: { sessionId: string; transferId: string; local: boolean; items: { path: string; isDir: boolean }[] }) => call<{ inside: boolean; x: number; y: number }>('sftp.dragOut', a),
+  /** Paths of files that were just dropped on the page. */
+  localDropped: async (files: File[]): Promise<string[]> => (isNative ? await callNative<{ paths: string[] }>('local.dropped', {}, files) : { paths: [] as string[] }).paths,
+  localEntries: (paths: string[]) => call<FileEntry[]>('local.entries', { paths }),
   localStat: (path: string) => call<FileStat>('local.stat', { path }),
   localChecksum: (path: string) => call<{ sha256: string }>('local.checksum', { path }),
   localCreateFile: (path: string) => call<void>('local.createFile', { path }),
@@ -1228,6 +1372,8 @@ export const api = {
   proxmoxDelete: (id: string) => call<void>('proxmox.delete', { id }),
   proxmoxRemoveImported: (id: string) => call<{ removed: number }>('proxmox.removeImported', { id }),
   proxmoxVms: (id: string) => call<ProxmoxVmInfo[]>('proxmox.vms', { id }),
+  /** Asks Proxmox again for the IP of imported hosts that only have the VM name as address. */
+  proxmoxRefreshIps: (id: string) => call<{ updated: number; stillWithout: number }>('proxmox.refreshIps', { id }),
   proxmoxImport: (a: {
     id: string;
     vms: { node: string; vmid: number }[];
@@ -1252,7 +1398,9 @@ export const api = {
   sourceSignUp: (c: SourceConfigInput) => call<{ signedIn: boolean }>('source.signUp', c),
   sourcePickFolder: () => call<{ path: string | null }>('source.pickFolder'),
   appInfo: () => call<PlatformInfo>('app.info'),
+  openTabs: () => call<SavedTabs>('app.openTabs'),
+  saveOpenTabs: (tabs: SavedTabs) => call<void>('app.saveOpenTabs', { ...tabs }),
   rdpWeb: (sessionId: string, serverId: string) =>
-    call<{ url: string; host: string; username: string; domain: string; password: string }>('rdp.web', { sessionId, serverId }),
-  windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close') => call<{ maximized: boolean }>('window.command', { command }),
+    call<{ url: string; host: string; username: string; domain: string; password: string; credssp: boolean; keyboardLayout: number }>('rdp.web', { sessionId, serverId }),
+  windowCommand: (command: 'state' | 'minimize' | 'maximize' | 'close' | 'fullscreen') => call<{ maximized: boolean }>('window.command', { command }),
 };

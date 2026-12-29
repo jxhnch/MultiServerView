@@ -31,19 +31,32 @@ public sealed class WebProxyHub : IDisposable
 
     /// <summary>
     /// Starts the proxy of a tab. <paramref name="connectHost"/>/<paramref name="connectPort"/> are where to connect to (they differ from
-    /// the target when a jump host tunnel is used). Returns the address for the frame and the address for the system browser.
+    /// the target when a jump host tunnel is used). Returns the address for the frame.
     /// </summary>
-    public (string FrameUrl, string ExternalUrl) Open(string sessionId, WebTarget target, string connectHost, int connectPort, string username, string password)
+    public string Open(string sessionId, WebTarget target, string connectHost, int connectPort, string username, string password)
     {
         Close(sessionId);
         var session = new WebProxySession(target, connectHost, connectPort, username, password, _checkCertificate);
         _sessions[sessionId] = session;
-        return (session.FrameUrl(target.StartPath), session.EntryUrl(target.StartPath));
+        return session.EntryUrl(target.StartPath);
     }
 
-    /// <summary>Issues a fresh single-use entry URL for opening an already-open tab in the system browser.</summary>
-    public string? IssueExternalUrl(string sessionId)
-        => _sessions.TryGetValue(sessionId, out var session) ? session.EntryUrl(session.StartPath) : null;
+    /// <summary>The device a tab was opened for, or null when the tab is not open.</summary>
+    public WebTarget? Device(string sessionId) => _sessions.TryGetValue(sessionId, out var session) ? session.Target : null;
+
+    /// <summary>
+    /// A fresh single-use entry URL for a page of the device (address bar, back, forward, reload, system browser). null = the
+    /// address belongs to another site. Such a site is never shown through a proxy: cookies do not know ports, so its scripts
+    /// could read the cookies of the devices on 127.0.0.1.
+    /// </summary>
+    public string? Navigate(string sessionId, string address)
+    {
+        if (!_sessions.TryGetValue(sessionId, out var session)) throw new KeyNotFoundException("The web page is not open.");
+        var target = WebTarget.Parse(address, 0);
+        return string.Equals(session.Target.Origin, target.Origin, StringComparison.OrdinalIgnoreCase)
+            ? session.EntryUrl(target.StartPath + new Uri(address).Fragment)
+            : null;
+    }
 
     public void Close(string sessionId)
     {
@@ -63,10 +76,11 @@ internal sealed class WebProxySession : IDisposable
     private const int MaxRewriteBytes = 12 * 1024 * 1024;
     private const int MaxReplayBytes = 8 * 1024 * 1024;
     private static readonly TimeSpan EntryTokenTtl = TimeSpan.FromSeconds(30);
-    private static readonly object LoopbackPoolGate = new();
-    private static readonly HashSet<string> UsedLoopbackIps = new(StringComparer.Ordinal);
-    private static readonly bool UseLoopbackPool = false;
-    private static readonly string[] LoopbackPool =Enumerable.Range(1, 32).Select(i => $"127.0.1.{i}").ToArray();
+
+    // The tab is shown in a frame of the app page (http://127.0.0.1:<port>). Another host (127.0.1.x) makes the frame cross-site:
+    // WebKit then neither stores nor sends the SameSite=Strict access cookie and every request is refused (MSV-COOKIE).
+    // Devices are kept apart by the per-device cookie prefix instead (WebRewriter.CookiePrefix).
+    private const string BindIp = "127.0.0.1";
 
     private static readonly HashSet<string> SkipRequest = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -93,18 +107,17 @@ internal sealed class WebProxySession : IDisposable
     private readonly Uri _realUri;
     private readonly string _cookieToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _entryTokens = new(StringComparer.Ordinal);
-    private readonly string _bindIp;
-    private readonly bool _ownsPooledIp;
     private readonly int _port;
     private readonly string _proxyOrigin;
     private readonly string _cookiePrefix;
-    /// <summary>Scripts added to every page: the cookie handling, then the automatic login.</summary>
+    /// <summary>Scripts added to every page: the cookie handling, the reports for the address bar, then the automatic login.</summary>
     private readonly string _pageScripts;
     private readonly IReadOnlyList<string> _scriptHashes;
+    private const string NavigationScript = "<script>" + WebRewriter.NavigationJs + "</script>";
     private volatile bool _basicActive;
     private volatile string _certificateProblem = "";
 
-    public string StartPath => _target.StartPath;
+    public WebTarget Target => _target;
 
     public WebProxySession(WebTarget target, string connectHost, int connectPort, string username, string password, Func<string, int, string, HostKeyTrust> checkCertificate)
     {
@@ -118,10 +131,10 @@ internal sealed class WebProxySession : IDisposable
         _cookiePrefix = WebRewriter.CookiePrefix(target.Origin);
         var cookieJs = WebRewriter.BuildCookieJs(_cookiePrefix);
         var loginJs = WebRewriter.BuildAutoLoginJs(username, password);
-        var hashes = new List<string> { WebRewriter.ScriptSha256(cookieJs) };
+        var hashes = new List<string> { WebRewriter.ScriptSha256(cookieJs), WebRewriter.ScriptSha256(WebRewriter.NavigationJs) };
         if (loginJs.Length > 0) hashes.Add(WebRewriter.ScriptSha256(loginJs));
         _scriptHashes = hashes;
-        _pageScripts = "<script>" + cookieJs + "</script>" + (loginJs.Length > 0 ? "<script>" + loginJs + "</script>" : "");
+        _pageScripts = "<script>" + cookieJs + "</script>" + NavigationScript + (loginJs.Length > 0 ? "<script>" + loginJs + "</script>" : "");
 
         var handler = new SocketsHttpHandler
         {
@@ -136,31 +149,15 @@ internal sealed class WebProxySession : IDisposable
         handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, errors) => ValidateCertificate(certificate, errors);
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
 
-        (_bindIp, _ownsPooledIp) = AcquireBindIp();
-        var bindAddr = IPAddress.Parse(_bindIp);
         for (var attempt = 0; ; attempt++)
         {
-            var probe = new TcpListener(bindAddr, 0);
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            _port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
             try
             {
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-            catch (SocketException) when (_ownsPooledIp)
-            {
-                ReleaseBindIp(_bindIp, _ownsPooledIp);
-                _bindIp = "127.0.0.1";
-                _ownsPooledIp = false;
-                bindAddr = IPAddress.Loopback;
-                probe = new TcpListener(bindAddr, 0);
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
-                probe.Stop();
-            }
-            try
-            {
-                _listener.Prefixes.Add($"http://{_bindIp}:{_port}/");
+                _listener.Prefixes.Add($"http://{BindIp}:{_port}/");
                 _listener.Start();
                 break;
             }
@@ -169,35 +166,9 @@ internal sealed class WebProxySession : IDisposable
                 _listener.Prefixes.Clear();
             }
         }
-        _proxyOrigin = $"http://{_bindIp}:{_port}";
+        _proxyOrigin = $"http://{BindIp}:{_port}";
         _ = Task.Run(AcceptLoop);
     }
-
-    private static (string Ip, bool Pooled) AcquireBindIp()
-    {
-        // The tab is shown in a frame of the app page (http://127.0.0.1:<port>). Another host (127.0.1.x) makes the frame cross-site:
-        // WebKit then neither stores nor sends the SameSite=Strict access cookie and every request is refused (MSV-COOKIE).
-        // Devices are kept apart by the per-device cookie prefix instead (WebRewriter.CookiePrefix). The pool stays off until
-        // there is a way to keep the frame same-site.
-        if (!UseLoopbackPool) return ("127.0.0.1", false);
-        lock (LoopbackPoolGate)
-        {
-            foreach (var candidate in LoopbackPool)
-            {
-                if (UsedLoopbackIps.Add(candidate)) return (candidate, true);
-            }
-        }
-        return ("127.0.0.1", false);
-    }
-
-    private static void ReleaseBindIp(string ip, bool pooled)
-    {
-        if (!pooled) return;
-        lock (LoopbackPoolGate) UsedLoopbackIps.Remove(ip);
-    }
-
-    /// <summary>Address for the frame inside the app (uses a short-lived, single-use entry token).</summary>
-    public string FrameUrl(string path) => EntryUrl(path);
 
     /// <summary>First address to open: exchanges a single-use token for the HttpOnly session cookie and redirects to the real page.</summary>
     public string EntryUrl(string path)
@@ -231,7 +202,6 @@ internal sealed class WebProxySession : IDisposable
     {
         try { _cts.Cancel(); } catch (ObjectDisposedException) { /* already disposed */ }
         try { _listener.Close(); } catch (Exception) { /* already closed */ }
-        ReleaseBindIp(_bindIp, _ownsPooledIp);
         _entryTokens.Clear();
         _http.Dispose();
         _cts.Dispose();
@@ -247,6 +217,11 @@ internal sealed class WebProxySession : IDisposable
         if (errors == System.Net.Security.SslPolicyErrors.None) return true;
         var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(certificate.GetRawCertData())).TrimEnd('=');
         var trust = _checkCertificate("web/" + _target.Host, _target.Port, fingerprint);
+        if (trust == HostKeyTrust.Unconfirmed)
+        {
+            _certificateProblem = VaultStore.UnknownHostMessage("web/" + _target.Host, _target.Port);
+            return false;
+        }
         if (trust == HostKeyTrust.Mismatch)
         {
             _certificateProblem = $"The certificate of {_target.Host} is different from the one saved earlier. This can mean that someone sits between you and the device. If you changed the certificate on purpose, remove the entry \"web/{_target.Host}:{_target.Port}\" on the Known hosts page and open the page again.";
@@ -286,7 +261,7 @@ internal sealed class WebProxySession : IDisposable
         {
             var request = ctx.Request;
             // Only requests for the exact local address (no DNS rebinding) and from this page itself (no other web site or opaque null origin).
-            if (request.Headers["Host"] != $"{_bindIp}:{_port}") { Refuse(ctx, "HOST", "the request did not use the local address of this tab"); return; }
+            if (request.Headers["Host"] != $"{BindIp}:{_port}") { Refuse(ctx, "HOST", "the request did not use the local address of this tab"); return; }
             var origin = request.Headers["Origin"];
             if (!string.IsNullOrEmpty(origin) && origin != _proxyOrigin) { Refuse(ctx, "ORIGIN", "the request came from another web page"); return; }
 
@@ -345,10 +320,11 @@ internal sealed class WebProxySession : IDisposable
 
     private static void Fail(HttpListenerContext ctx, int status, string message)
     {
-        var html = $"<!doctype html><meta charset=utf-8><title>{status}</title><body style=\"font:15px system-ui;margin:3rem;color:#444\"><h2>{status}</h2><p>{WebUtility.HtmlEncode(message)}</p>";
+        var html = $"<!doctype html><meta charset=utf-8><title>{status}</title><body style=\"font:15px system-ui;margin:3rem;color:#444\"><h2>{status}</h2><p>{WebUtility.HtmlEncode(message)}</p>{NavigationScript}";
         var bytes = Encoding.UTF8.GetBytes(html);
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "text/html; charset=utf-8";
+        ctx.Response.AppendHeader("Cache-Control", "no-store");
         ctx.Response.ContentLength64 = bytes.Length;
         ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
         ctx.Response.Close();
@@ -466,9 +442,13 @@ internal sealed class WebProxySession : IDisposable
             }
             if (response.Headers.Location != null)
                 output.RedirectLocation = WebRewriter.RewriteLocation(response.Headers.Location.OriginalString, _target.Origin, _proxyOrigin);
+            // The app reloads a page by opening its address again, so a page must never come from the cache unchecked.
+            var html = WebRewriter.IsHtml(response.Content.Headers.ContentType?.ToString());
+            if (html) output.AppendHeader("Cache-Control", response.Headers.CacheControl?.NoStore == true ? "no-store" : "no-cache");
             foreach (var header in response.Headers.Concat(response.Content.Headers))
             {
                 if (SkipResponse.Contains(header.Key)) continue;
+                if (html && header.Key.Equals("Cache-Control", StringComparison.OrdinalIgnoreCase)) continue;
                 foreach (var value in header.Value)
                 {
                     try { output.AppendHeader(header.Key, value); } catch (ArgumentException) { /* restricted header */ }

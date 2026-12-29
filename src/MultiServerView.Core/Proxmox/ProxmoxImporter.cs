@@ -24,10 +24,56 @@ public sealed record ProxmoxImportOptions(
 
 public sealed record ProxmoxImportResult(IReadOnlyList<ServerEntry> Servers, int NoIp, int Skipped);
 
+/// <summary>Hosts that got their IP address now (changed copies), and how many still have none.</summary>
+public sealed record ProxmoxRefreshResult(IReadOnlyList<ServerEntry> Updated, int StillWithout);
+
 /// <summary>Turns Proxmox VMs and containers into ready-made hosts.</summary>
 public static class ProxmoxImporter
 {
     /// <summary>Unique origin of a host: "connection id:node:VM number".</summary>
+    /// <summary>true = the address of a host is an IP address (and not the VM name the import put there when it found none).</summary>
+    public static bool HasIpAddress(string host) => System.Net.IPAddress.TryParse(host.Trim().Trim('[', ']'), out _);
+
+    /// <summary>
+    /// Hosts imported from a connection whose address is still the VM name: the VM was off or had no guest agent at the
+    /// time. Asks Proxmox again (the VM may run now) and returns the hosts that got an IP address.
+    /// </summary>
+    public static async Task<ProxmoxRefreshResult> RefreshAddressesAsync(ProxmoxClient client, string connectionId, IReadOnlyList<ServerEntry> servers, CancellationToken ct = default)
+    {
+        var open = servers
+            .Where(s => s.ProxmoxRef.StartsWith(connectionId + ":", StringComparison.Ordinal) && s.Protocol != Protocol.Web && !HasIpAddress(s.Host))
+            .ToList();
+        if (open.Count == 0) return new ProxmoxRefreshResult([], 0);
+
+        var vms = await client.ListVmsAsync(ct);
+        using var gate = new SemaphoreSlim(6);
+        var found = await Task.WhenAll(open.Select(async server =>
+        {
+            if (!VmPower.TryParseProxmoxRef(server.ProxmoxRef, out _, out var node, out var vmId)) return null;
+            var vm = vms.FirstOrDefault(v => v.Node == node && v.VmId == vmId);
+            if (vm == null) return null;
+            await gate.WaitAsync(ct);
+            try
+            {
+                var guest = await client.DescribeAsync(vm, ct);
+                if (guest.Ip == null) return null;
+                var copy = server.Clone();
+                copy.Host = guest.Ip;
+                return copy;
+            }
+            catch (ProxmoxException)
+            {
+                return null;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+        var updated = found.Where(s => s != null).Select(s => s!).ToList();
+        return new ProxmoxRefreshResult(updated, open.Count - updated.Count);
+    }
+
     public static string Ref(string connectionId, string node, long vmId) => $"{connectionId}:{node}:{vmId}";
 
     /// <summary>Origin of the host for the web interface of Proxmox itself (two parts, so it is never taken for a VM).</summary>
@@ -92,7 +138,7 @@ public static class ProxmoxImporter
                 KeyId = useKey ? options.KeyId : "",
                 Username = useKey ? options.Username.Trim() : "",
                 Name = vm.Name,
-                // Without an IP (VM off, no guest agent) the name stays as the address - it can be adjusted in the host form.
+                // Without an IP (VM off, no guest agent) the name stays as the address; "Find missing IPs" asks again later.
                 Host = guest.Ip ?? vm.Name,
                 Protocol = guest.Protocol,
                 Port = ServerEntry.DefaultPort(guest.Protocol),

@@ -1,14 +1,49 @@
-import { useState, type FormEvent } from 'react';
-import { api } from './bridge';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, type DeviceUnlock } from './bridge';
 import { IconCloud, IconServer } from './Icons';
 import { TitleStrip } from './WindowControls';
 
-export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; onDone: () => void; onVaultInstalled: () => void }) {
+export function Unlock({ exists, atStart, onDone, onVaultInstalled }: { exists: boolean; atStart: boolean; onDone: (withPassword: boolean) => void; onVaultInstalled: () => void }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cloud, setCloud] = useState(false);
+  const [device, setDevice] = useState<DeviceUnlock | null>(null);
+  const deviceButton = useRef<HTMLButtonElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const asked = useRef(false);
+
+  useEffect(() => {
+    if (exists) api.deviceStatus().then(setDevice, () => setDevice(null));
+  }, [exists]);
+
+  useEffect(() => {
+    if (!device?.ready) return;
+    if (!passwordField.current?.value) deviceButton.current?.focus();
+    // Asks by itself once: at the start right away, after locking only when the person comes back to the window.
+    const ask = () => {
+      if (!asked.current && !passwordField.current?.value) void unlockWithDevice();
+    };
+    if (atStart) ask();
+    else window.addEventListener('focus', ask);
+    return () => window.removeEventListener('focus', ask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device]);
+
+  async function unlockWithDevice() {
+    asked.current = true;
+    setError('');
+    setBusy(true);
+    try {
+      if ((await api.deviceUnlock()).unlocked) onDone(false);
+    } catch (err) {
+      setError((err as Error).message);
+      api.deviceStatus().then(setDevice, () => setDevice(null));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -21,7 +56,7 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
     try {
       if (exists) await api.vaultUnlock(pw);
       else await api.vaultCreate(pw);
-      onDone();
+      onDone(exists);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -43,7 +78,7 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
               ? 'Enter your master password to unlock the vault.'
               : 'New vault. The master password encrypts all servers, keys and passwords. There is no recovery if you forget it.'}
           </p>
-          <input type="password" autoFocus placeholder="Master password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <input ref={passwordField} type="password" autoFocus placeholder="Master password" value={pw} onChange={(e) => setPw(e.target.value)} />
           {!exists && (
             <input type="password" placeholder="Repeat password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
           )}
@@ -51,6 +86,14 @@ export function Unlock({ exists, onDone, onVaultInstalled }: { exists: boolean; 
           <button className="primary big" disabled={busy || pw.length === 0}>
             {busy ? 'One moment…' : exists ? 'Unlock' : 'Create vault'}
           </button>
+          {exists && device?.ready && (
+            <button ref={deviceButton} type="button" className="big" disabled={busy} onClick={() => void unlockWithDevice()}>
+              Unlock with {device.name}
+            </button>
+          )}
+          {exists && device?.enabled && device.available && !device.ready && (
+            <p className="muted small">{device.name} works again after you have entered the master password once.</p>
+          )}
         </form>
 
         {!exists && (

@@ -56,7 +56,7 @@ const CLIENTS: Client[] = [
     intro: 'Clients that only start local programs can use the small mcp-remote bridge (needs Node.js). Add this to their MCP configuration:',
     where: 'Claude Desktop: %APPDATA%\\Claude\\claude_desktop_config.json',
     snippet: (url, token) =>
-      j({ mcpServers: { multiserverview: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } }),
+      j({ mcpServers: { multiserverview: { command: 'npx', args: ['-y', 'mcp-remote@0.19.0', url, '--allow-http', '--header', 'Authorization:${MSV_MCP_AUTH}'], env: { MSV_MCP_AUTH: `Bearer ${token}` } } } }),
   },
   {
     id: 'other',
@@ -293,6 +293,24 @@ export function McpPage({ toast, workspaces = [] }: { toast: (msg: string, kind?
                       aria-label="Read-only mode"
                       className={'switch' + (host.mcpReadOnly ? ' on' : '')}
                       onClick={() => update({ mcpReadOnly: !host.mcpReadOnly }, true)}
+                    >
+                      <i />
+                    </button>
+                  </div>
+                </div>
+                <div className="set-row">
+                  <div className="set-label">
+                    <div className="set-title">Files on this PC</div>
+                    <div className="muted small">Lets the AI read, change, upload and download files on this PC. Off: it only works on your servers.</div>
+                  </div>
+                  <div className="set-control">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={host.mcpLocalFiles}
+                      aria-label="Files on this PC"
+                      className={'switch' + (host.mcpLocalFiles ? ' on' : '')}
+                      onClick={() => update({ mcpLocalFiles: !host.mcpLocalFiles }, true)}
                     >
                       <i />
                     </button>

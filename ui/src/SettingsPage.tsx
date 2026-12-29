@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, isNative } from './bridge';
+import { api, getPlatform, isNative, type DeviceUnlock } from './bridge';
+import { KEYBOARD_LAYOUTS } from './rdpInput';
+import { FILE_MANAGER, isMac } from './platform';
 import { ClearVaultDialog } from './ClearVault';
 import { IconClose, IconLock, IconRefresh } from './Icons';
+import { shortcut } from './shortcut';
 import { offerUpdate } from './updates';
 import { FONTS, THEMES, findFont, findTheme, getTermSettings, onTermSettings, setTermSettings, type TermSettings } from './terminalThemes';
 import { getUiSettings, onUiSettings, setUiSettings, type UiSettings } from './uiSettings';
@@ -50,6 +53,44 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
+function DeviceUnlockRow({ toast }: { toast: (msg: string, kind?: 'ok' | 'error') => void }) {
+  const [device, setDevice] = useState<DeviceUnlock | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.deviceStatus().then(setDevice, () => setDevice(null));
+  }, []);
+
+  if (!device?.name) return null;
+
+  async function change(on: boolean) {
+    setBusy(true);
+    setUiSettings({ deviceUnlockAsked: true });
+    try {
+      setDevice(await (on ? api.deviceEnable() : api.deviceDisable()));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const gesture = isMac ? 'your fingerprint' : 'your face, fingerprint or PIN';
+  const usable = device.available || device.enabled;
+  return (
+    <Row
+      title={`Unlock with ${device.name}`}
+      hint={
+        usable
+          ? `Asks for ${gesture} when the app starts. Anyone who can unlock this device that way can open the vault too. After a restart the master password is needed once.`
+          : `${device.name} is not available or not set up on this device.`
+      }
+    >
+      {usable && <Switch checked={device.enabled} onChange={(v) => !busy && void change(v)} label={`Unlock with ${device.name}`} />}
+    </Row>
+  );
+}
+
 function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="seg slim fit">
@@ -61,6 +102,19 @@ function Seg<T extends string | number>({ value, options, onChange }: { value: T
     </div>
   );
 }
+
+const MAC_SHORTCUTS: [string, string][] = [
+  ['⌘ + K', 'Quick connect'],
+  ['⌘ + 1 … 9', 'Jump to a tab (1 = Hosts)'],
+  ['⌘ + Shift + [ / ]', 'Previous / next tab (Ctrl + Tab works too)'],
+  ['⌘ + Shift + ← / →', 'Move the current tab left / right (or drag the tab)'],
+  ['⌘ + W', 'Close tab (middle-click works too)'],
+  ['⌘ + N', 'New host'],
+  ['⌘ + D', 'Second session to the same host'],
+  ['⌘ + C / V', 'Terminal: copy / paste (right-click works too)'],
+  ['Shift + Enter / Shift + Click', 'Open a new session when connecting'],
+  ['Del / F2', 'SFTP: delete / rename selection'],
+];
 
 const SHORTCUTS: [string, string][] = [
   ['Ctrl + K', 'Quick connect (not inside a terminal)'],
@@ -81,6 +135,10 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
   const term = useTerm();
   const [host, setHost] = useState<HostSettings | null>(null);
   const [recordDefault, setRecordDefault] = useState('');
+  const [platform, setPlatform] = useState('');
+  useEffect(() => {
+    void getPlatform().then((p) => setPlatform(p.platform));
+  }, []);
   useEffect(() => {
     void api.sshRecordFolder().then((r) => setRecordDefault(r.path)).catch(() => undefined);
   }, []);
@@ -168,6 +226,12 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         </Row>
       </Card>
 
+      <Card title="Tabs">
+        <Row title="Tabs of the last time" hint={`What happens after a start or unlocking with the tabs that were open before. ${shortcut('Ctrl+Shift+T', '⇧⌘T')} opens them in any case.`}>
+          <Seg value={ui.restoreTabs} onChange={(v) => setUiSettings({ restoreTabs: v })} options={[{ value: 'ask', label: 'Ask' }, { value: 'always', label: 'Open' }, { value: 'never', label: 'Leave closed' }]} />
+        </Row>
+      </Card>
+
       <Card title="Terminal" subtitle="Applies to all SSH terminals, including the split view.">
         <div className="term-preview" style={{ background: theme.bg, color: theme.fg, fontFamily: font.css, fontSize: term.fontSize }}>
           <div>
@@ -250,6 +314,9 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
                 <span className="muted small">seconds</span>
               </div>
             </Row>
+            <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the computer wakes up, an SSH terminal connects again by itself (up to 8 attempts). A program that was running in the old session is not continued, use tmux or screen for that.">
+              <Switch checked={ui.sshAutoReconnect} onChange={(v) => setUiSettings({ sshAutoReconnect: v })} label="Reconnect SSH automatically" />
+            </Row>
             <Row title="Connection timeout" hint="How long to wait for the server before giving up.">
               <div className="num-field">
                 <input type="number" min={3} max={120} value={host.sshConnectTimeoutSeconds} onChange={(e) => updateHost({ sshConnectTimeoutSeconds: Number(e.target.value) })} />
@@ -295,26 +362,60 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         )}
       </Card>
 
-      <Card title="Remote Desktop (RDP)" subtitle={isNative ? undefined : 'Only effective in the Windows app.'}>
-        {!host ? (
+      <Card title="Remote Desktop (RDP)">
+        {!host || platform === '' ? (
           <div className="muted pad-sm">Loading…</div>
         ) : (
           <>
-            <Row title="Color depth" hint="Lower saves bandwidth on slow connections.">
-              <Seg value={host.rdpColorDepth} onChange={(v) => updateHost({ rdpColorDepth: v })} options={[{ value: 16, label: '16 Bit' }, { value: 24, label: '24 Bit' }, { value: 32, label: '32 Bit' }]} />
-            </Row>
-            <Row title="Share clipboard" hint="Copy and paste between this PC and the remote PC.">
+            <Row title="Share clipboard" hint="Copy and paste between this computer and the remote PC.">
               <Switch checked={host.rdpClipboard} onChange={(v) => updateHost({ rdpClipboard: v })} label="Share clipboard" />
             </Row>
-            <Row title="Redirect local drives" hint="Your drives appear on the remote PC (copy files with Explorer). Only enable for trusted servers.">
-              <Switch checked={host.rdpDrives} onChange={(v) => updateHost({ rdpDrives: v })} label="Redirect local drives" />
-            </Row>
-            <Row title="Adjust resolution automatically" hint="The remote desktop follows the window size (instead of just scaling).">
-              <Switch checked={host.rdpDynamicResize} onChange={(v) => updateHost({ rdpDynamicResize: v })} label="Adjust resolution automatically" />
-            </Row>
-            <Row title="Warn on certificate problems" hint="Safer, but annoying with self-signed certificates (common in company networks).">
-              <Switch checked={host.rdpWarnOnCertificate} onChange={(v) => updateHost({ rdpWarnOnCertificate: v })} label="Warn on certificate problems" />
-            </Row>
+            {platform === 'windows' ? (
+              <>
+                <Row title="Color depth" hint="Lower saves bandwidth on slow connections.">
+                  <Seg value={host.rdpColorDepth} onChange={(v) => updateHost({ rdpColorDepth: v })} options={[{ value: 16, label: '16 Bit' }, { value: 24, label: '24 Bit' }, { value: 32, label: '32 Bit' }]} />
+                </Row>
+                <Row title="Redirect local drives" hint="Your drives appear on the remote PC (copy files with Explorer). Only enable for trusted servers.">
+                  <Switch checked={host.rdpDrives} onChange={(v) => updateHost({ rdpDrives: v })} label="Redirect local drives" />
+                </Row>
+                <Row title="Adjust resolution automatically" hint="The remote desktop follows the window size (instead of just scaling).">
+                  <Switch checked={host.rdpDynamicResize} onChange={(v) => updateHost({ rdpDynamicResize: v })} label="Adjust resolution automatically" />
+                </Row>
+                <Row title="Warn on certificate problems" hint="On by default: protects against someone posing as the server. Self-signed certificates then show a warning.">
+                  <Switch checked={host.rdpWarnOnCertificate} onChange={(v) => updateHost({ rdpWarnOnCertificate: v })} label="Warn on certificate problems" />
+                </Row>
+              </>
+            ) : (
+              <>
+                <Row title="Picture quality" hint="Fast sends fewer pixels (lighter on slow connections). Sharp uses the full Retina resolution. You can also change it during a session (Remote menu).">
+                  <Seg value={ui.rdpQuality} onChange={(v) => setUiSettings({ rdpQuality: v })} options={[{ value: 'fast', label: 'Fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'sharp', label: 'Sharp' }]} />
+                </Row>
+                <Row title="Keyboard layout" hint="The remote PC reads your keys with this layout. Automatic uses the one of this computer. Applies at the next connect.">
+                  <select value={ui.rdpKeyboard} onChange={(e) => setUiSettings({ rdpKeyboard: Number(e.target.value) })}>
+                    <option value={0}>Automatic</option>
+                    {KEYBOARD_LAYOUTS.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row title="Reconnect automatically" hint="After a lost connection, a network change or when the Mac wakes up, the session connects again by itself (up to 8 attempts).">
+                  <Switch checked={ui.rdpAutoReconnect} onChange={(v) => setUiSettings({ rdpAutoReconnect: v })} label="Reconnect automatically" />
+                </Row>
+                {isMac && (
+                  <Row title="Cmd works like Ctrl" hint="Inside the remote Windows screen, Cmd+C, Cmd+V, Cmd+A, Cmd+Z and so on act as Ctrl combinations. Turn off to send Cmd as the Windows key.">
+                    <Switch checked={ui.rdpMacKeys} onChange={(v) => setUiSettings({ rdpMacKeys: v })} label="Cmd works like Ctrl" />
+                  </Row>
+                )}
+                <Row title="Drop files onto the screen" hint="Drag files from the Finder or file manager onto the remote screen. Needs “Share clipboard”, applies at the next connect.">
+                  <Switch checked={ui.rdpFileDrop} onChange={(v) => setUiSettings({ rdpFileDrop: v })} label="Drop files onto the screen" />
+                </Row>
+                <Row title="Paste right after dropping" hint="Presses Ctrl+V on the remote PC after a drop, so the files land in the folder you dropped them on. Off: you paste yourself.">
+                  <Switch checked={ui.rdpAutoPaste} onChange={(v) => setUiSettings({ rdpAutoPaste: v })} label="Paste right after dropping" />
+                </Row>
+              </>
+            )}
           </>
         )}
       </Card>
@@ -347,6 +448,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
             <IconLock size={15} /> Change…
           </button>
         </Row>
+        <DeviceUnlockRow toast={toast} />
         <Row title="Lock now">
           <button onClick={onLock}>Lock vault</button>
         </Row>
@@ -360,7 +462,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
             </code>
             {isNative && (
               <button className="ghost" onClick={() => void api.vaultReveal()}>
-                Show in Explorer
+                {`Show in ${FILE_MANAGER}`}
               </button>
             )}
           </div>
@@ -375,9 +477,14 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
         </Row>
       </Card>
 
-      <Card title="Keyboard shortcuts" subtitle="Inside a terminal, plain Ctrl combinations belong to the shell, so app commands use Shift.">
+      <Card title="Keyboard shortcuts" subtitle={isMac && ui.macShortcuts ? 'On the Mac the shortcuts use Cmd. The Ctrl versions keep working too.' : 'Inside a terminal, plain Ctrl combinations belong to the shell, so app commands use Shift.'}>
+        {isMac && (
+          <Row title="Cmd shortcuts" hint="Like other Mac apps: Cmd+K, Cmd+W, Cmd+1…9. Turn off to use only the Ctrl shortcuts.">
+            <Switch checked={ui.macShortcuts} onChange={(v) => setUiSettings({ macShortcuts: v })} label="Cmd shortcuts" />
+          </Row>
+        )}
         <div className="kbd-table">
-          {SHORTCUTS.map(([k, d]) => (
+          {(isMac && ui.macShortcuts ? MAC_SHORTCUTS : SHORTCUTS).map(([k, d]) => (
             <div className="kbd-row" key={k}>
               <span>
                 {k.split(' + ').map((part, i, arr) => (
@@ -392,7 +499,7 @@ export function SettingsPage({ onLock, onCleared, toast }: { onLock: () => void;
           ))}
         </div>
         <p className="muted small" style={{ marginTop: 8 }}>
-          In an RDP session, all keys go to the remote PC. Click another tab with the mouse instead.
+          In an RDP session, all keys go to the remote PC{isMac ? ' (with “Cmd works like Ctrl”, also Cmd)' : ''}. Click another tab with the mouse instead.
         </p>
       </Card>
 

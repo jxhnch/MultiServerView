@@ -13,10 +13,30 @@ export interface UiSettings {
   mcpKeepUnlocked: boolean;
   /** Dots in the host list that show which hosts answer on their port. */
   hostStatus: boolean;
+  /** RDP in the app (Mac and Linux): Cmd works like Ctrl in the remote Windows screen. */
+  rdpMacKeys: boolean;
+  /** RDP in the app: how many pixels are sent. Fast = fewer (blurrier), sharp = Retina. */
+  rdpQuality: 'fast' | 'balanced' | 'sharp';
+  /** RDP in the app: Windows id of the keyboard layout, 0 = the one of this computer. */
+  rdpKeyboard: number;
+  /** RDP in the app: connect again after the connection was lost or the Mac woke up. */
+  rdpAutoReconnect: boolean;
+  /** RDP in the app: drop files from the Finder or file manager onto the remote screen. */
+  rdpFileDrop: boolean;
+  /** RDP in the app: press Ctrl+V on the remote PC right after files were dropped. */
+  rdpAutoPaste: boolean;
+  /** SSH: connect again after the connection was lost or the computer woke up. */
+  sshAutoReconnect: boolean;
+  /** Tabs that were open last time: ask, open them right away, or leave them closed. */
+  restoreTabs: 'ask' | 'always' | 'never';
+  /** Mac: Cmd shortcuts for the app (Cmd+K, Cmd+W, Cmd+1...9, ...). */
+  macShortcuts: boolean;
+  /** The question whether to turn on Windows Hello or Touch ID was answered. It is asked only once. */
+  deviceUnlockAsked: boolean;
 }
 
 const KEY = 'msv-ui';
-const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true };
+const DEFAULTS: UiSettings = { themeMode: 'system', autoLockMinutes: 0, vncScale: true, vncQuality: 6, checkUpdates: true, mcpKeepUnlocked: false, hostStatus: true, rdpMacKeys: true, rdpQuality: 'balanced', rdpKeyboard: 0, rdpAutoReconnect: true, rdpFileDrop: true, rdpAutoPaste: true, sshAutoReconnect: true, restoreTabs: 'ask', macShortcuts: true, deviceUnlockAsked: false };
 let current: UiSettings = load();
 const listeners = new Set<(s: UiSettings) => void>();
 

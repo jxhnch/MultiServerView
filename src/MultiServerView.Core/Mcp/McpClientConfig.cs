@@ -22,6 +22,7 @@ public sealed record McpConfigResult(
 public static class McpClientConfig
 {
     public const string ServerKey = "multiserverview";
+    private const string McpRemotePackage = "mcp-remote@0.19.0";
 
     private static readonly string[] GlobalClients = ["codex", "cursor", "antigravity", "desktop"];
     private static readonly UTF8Encoding Utf8NoBom = new(false);
@@ -160,7 +161,8 @@ public static class McpClientConfig
         "desktop" => new JsonObject
         {
             ["command"] = "npx",
-            ["args"] = new JsonArray("-y", "mcp-remote", url, "--allow-http", "--header", $"Authorization:Bearer {token}")
+            ["args"] = new JsonArray("-y", McpRemotePackage, url, "--allow-http", "--header", "Authorization:${MSV_MCP_AUTH}"),
+            ["env"] = new JsonObject { ["MSV_MCP_AUTH"] = $"Bearer {token}" }
         },
         "vscode" => new JsonObject
         {
@@ -535,22 +537,5 @@ public static class McpClientConfig
         WriteAtomicText(backupPath, text);
     }
 
-    private static void WriteAtomicText(string path, string content)
-    {
-        var tmp = path + "." + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant() + ".tmp";
-        var bytes = Utf8NoBom.GetBytes(content);
-        var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        // The file may contain the MCP token: on Linux/macOS create it owner-only (0600) from the start.
-        if (!OperatingSystem.IsWindows()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        try
-        {
-            using (var fs = new FileStream(tmp, opts)) fs.Write(bytes);
-            File.Move(tmp, path, overwrite: true);
-        }
-        catch
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { /* best effort */ }
-            throw;
-        }
-    }
+    private static void WriteAtomicText(string path, string content) => AtomicFile.Write(path, Utf8NoBom.GetBytes(content));
 }

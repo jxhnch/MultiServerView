@@ -1,3 +1,4 @@
+import { THIS_PC } from './platform';
 import type { FileEntry } from './types';
 
 export type Side = 'local' | 'remote';
@@ -18,7 +19,14 @@ export const fmtSize = (n: number) => {
 
 export const fmtDate = (iso: string) => {
   const d = new Date(iso);
-  return isNaN(d.getTime()) || d.getFullYear() < 1980 ? '' : d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  if (isNaN(d.getTime()) || d.getFullYear() < 1980) return '';
+  const time = d.toLocaleTimeString(undefined, { timeStyle: 'short' });
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight.getTime() - d.getTime()) / 86_400_000);
+  if (days <= 0 && d.getTime() < midnight.getTime() + 86_400_000) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  return `${d.toLocaleDateString(undefined, { dateStyle: 'medium' })}, ${time}`;
 };
 
 export const fmtDateLong = (iso: string) => {
@@ -37,7 +45,7 @@ export function crumbs(path: string, side: Side): { label: string; path: string 
   const win = path.includes('\\') || /^[A-Za-z]:/.test(path);
   const sep = win ? '\\' : '/';
   const parts = path.split(/[\\/]/).filter(Boolean);
-  const out: { label: string; path: string }[] = [{ label: 'This PC', path: '' }];
+  const out: { label: string; path: string }[] = [{ label: THIS_PC, path: '' }];
   parts.forEach((p, i) => {
     const joined = parts.slice(0, i + 1).join(sep);
     out.push({ label: p, path: win ? (i === 0 ? joined + '\\' : joined) : '/' + joined });

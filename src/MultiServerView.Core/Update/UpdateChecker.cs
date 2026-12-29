@@ -14,7 +14,7 @@ public static class UpdateChecker
 {
     public const string Repository = "jxhnch/MultiServerView";
 
-    public static async Task<UpdateInfo?> CheckAsync(HttpClient http, string currentVersion, CancellationToken ct = default, string repository = Repository)
+    public static async Task<UpdateInfo?> CheckAsync(HttpClient http, string currentVersion, CancellationToken ct = default, string repository = Repository, Func<string, bool>? installer = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repository}/releases/latest");
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("MultiServerView", currentVersion));
@@ -25,11 +25,12 @@ public static class UpdateChecker
             throw new InvalidOperationException("GitHub rate limit reached while checking for updates. Please try again later.");
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Could not check for updates (HTTP {(int)response.StatusCode}).");
-        return Parse(await response.Content.ReadAsStringAsync(ct), currentVersion, repository);
+        return Parse(await response.Content.ReadAsStringAsync(ct), currentVersion, repository, installer);
     }
 
-    public static UpdateInfo? Parse(string json, string currentVersion, string repository = Repository)
+    public static UpdateInfo? Parse(string json, string currentVersion, string repository = Repository, Func<string, bool>? installer = null)
     {
+        installer ??= UpdateAssets.WindowsSetup;
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean()) return null;
@@ -48,7 +49,7 @@ public static class UpdateChecker
                 var name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
                 if (url == null || !IsGitHubUrl(url, repository)) continue;
-                if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                if (installer(name))
                 {
                     setup = url;
                     setupName = name;

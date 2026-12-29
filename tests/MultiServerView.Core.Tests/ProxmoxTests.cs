@@ -489,3 +489,57 @@ public class ProxmoxTests
         Assert.False(VmPower.TryParseProxmoxRef("a:b:notanumber", out _, out _, out _));
     }
 }
+
+public class ProxmoxRefreshTests
+{
+    private const string Resources = """
+    {"data":[
+      {"type":"qemu","vmid":100,"name":"was-off","node":"pve","status":"running","template":0},
+      {"type":"qemu","vmid":101,"name":"no-agent","node":"pve","status":"running","template":0},
+      {"type":"qemu","vmid":102,"name":"still-off","node":"pve","status":"stopped","template":0},
+      {"type":"qemu","vmid":103,"name":"has-ip","node":"pve","status":"running","template":0}
+    ]}
+    """;
+
+    private static ServerEntry Imported(string name, string host, long vmId, string connection = "c1", Protocol protocol = Protocol.Ssh)
+        => new() { Id = "id-" + vmId, Name = name, Host = host, Protocol = protocol, ProxmoxRef = ProxmoxImporter.Ref(connection, "pve", vmId) };
+
+    [Theory]
+    [InlineData("10.0.0.5", true)]
+    [InlineData("192.168.1.150", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("web01", false)]
+    [InlineData("m123-Client", false)]
+    [InlineData("", false)]
+    public void Only_a_real_ip_counts_as_an_address(string host, bool expected)
+        => Assert.Equal(expected, ProxmoxImporter.HasIpAddress(host));
+
+    [Fact]
+    public async Task Hosts_with_only_a_name_get_the_ip_once_the_vm_runs_and_everything_else_stays()
+    {
+        var fake = new FakeProxmox();
+        var client = new ProxmoxClient(new HttpClient(fake), "pve.example.com", "root@pam!msv", "secret");
+        fake.Routes["/cluster/resources?type=vm"] = Resources;
+        fake.Routes["/nodes/pve/qemu/100/config"] = """{"data":{"ostype":"l26"}}""";
+        fake.Routes["/nodes/pve/qemu/100/agent/network-get-interfaces"] = """{"data":{"result":[{"name":"eth0","ip-addresses":[{"ip-address-type":"ipv4","ip-address":"10.9.8.7"}]}]}}""";
+        // 101 has no guest agent (the fake answers 500), 102 is off without a fixed address
+
+        var servers = new List<ServerEntry>
+        {
+            Imported("was-off", "was-off", 100),
+            Imported("no-agent", "no-agent", 101),
+            Imported("still-off", "still-off", 102),
+            Imported("has-ip", "10.0.0.9", 103),                                  // already has an address: not asked
+            Imported("other-connection", "x", 100, connection: "c2"),             // belongs to another connection
+            Imported("web", "https://pve:8006", 100, protocol: Protocol.Web),     // the web interface host is no VM
+        };
+
+        var result = await ProxmoxImporter.RefreshAddressesAsync(client, "c1", servers);
+
+        var updated = Assert.Single(result.Updated);
+        Assert.Equal("id-100", updated.Id);
+        Assert.Equal("10.9.8.7", updated.Host);
+        Assert.Equal(2, result.StillWithout);
+        Assert.Equal("was-off", servers[0].Host); // the originals are not changed, the caller saves the copies
+    }
+}

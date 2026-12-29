@@ -30,6 +30,8 @@ An optional MCP server lets AI tools use the app the way you do. It is **off by 
 
 With the `android_*` tools no tab has to be open. If you want to watch, ask for the live screen (*"Open the screen of Pixel 8 and ..."*): the AI then uses the same tab as you, and text with umlauts or emoji works there. It goes through the clipboard of the device.
 
+Installing an app from this PC and copying files to or from the device (`android_install`, `android_push`, `android_pull`) also need **Files on this PC** on the **AI tools** page.
+
 Limits of the `android_*` tools: `adb` types only the characters of a US keyboard. Apps can block screenshots (the picture is black then). Text fields for passwords are listed without their content, but a screenshot shows what is visible on the device.
 
 ## Security

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/jxhnch/MultiServerView/releases/latest"><img src="https://img.shields.io/github/v/release/jxhnch/MultiServerView?style=flat-square&label=release&color=3b9bff" alt="Latest release"></a>
   <a href="https://github.com/jxhnch/MultiServerView/releases"><img src="https://img.shields.io/github/downloads/jxhnch/MultiServerView/total?style=flat-square&label=downloads&color=3b9bff" alt="Total downloads"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-3b9bff?style=flat-square" alt="Platforms: Windows and Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-3b9bff?style=flat-square" alt="Platforms: Windows, Linux and macOS">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-source--available-1a2133?style=flat-square" alt="License: source-available"></a>
 </p>
 
@@ -51,10 +51,10 @@ MultiServerView is a desktop app for people who jump between many machines: home
 | | |
 |---|---|
 | **SSH** | xterm.js terminal, password or key login, host key check, 10 color schemes |
-| **SFTP** | Two panes (this PC and a server, or two servers), drag & drop, WinSCP-style F-keys, folder compare, edit remote files in your own editor |
-| **RDP** | Inside a tab. Windows uses the same native control as `mstsc` |
+| **SFTP** | Two panes (this PC and a server, or two servers), drag & drop, also with Explorer and Finder, WinSCP-style F-keys, folder compare, edit remote files in your own editor |
+| **RDP** | Inside a tab. Windows uses the same native control as `mstsc`; Linux and macOS draw it in the app |
 | **VNC** | noVNC with clipboard and Ctrl+Alt+Del |
-| **Local terminal** | PowerShell, cmd, WSL, Git Bash or your Linux shell in a tab, also inside a split view |
+| **Local terminal** | PowerShell, cmd, WSL, Git Bash or your Linux/macOS shell in a tab, also inside a split view |
 | **Telnet and serial** | For switches, routers and consoles (`COM3`, `/dev/ttyUSB0`) |
 | **Web** | Open firewall, router, Proxmox or printer pages in a tab, with the saved login filled in |
 | **WinRM** | PowerShell on Windows servers without SSH *(experimental)* |
@@ -116,6 +116,7 @@ Get the latest build from the **[Releases page](https://github.com/jxhnch/MultiS
 |---|---|
 | **Windows**, installer | `MultiServerView-Setup-<version>.exe` (no admin rights needed, updates itself on request) |
 | **Windows**, portable | `MultiServerView-<version>-portable-win-x64.zip` |
+| **macOS** (Apple Silicon or Intel) | `MultiServerView-<version>-macos-arm64.dmg` / `-macos-x64.dmg` (or `.zip`), see [macOS](docs/install.md#macos) |
 | **Debian / Ubuntu** | `.deb` |
 | **Fedora / RHEL-based** | `.rpm` |
 | **Other Linux** | `.AppImage` or `.tar.gz` |
@@ -129,11 +130,14 @@ On first start you create a master password.
 > [!NOTE]
 > **Windows shows "Windows protected your PC"?** The files are not code-signed yet. Download only from this repository, then click **More info → Run anyway**. [Why this happens](docs/install.md#smartscreen-warning)
 
-Linux packages, dependencies and uninstalling: **[Installation guide](docs/install.md)**
+> [!NOTE]
+> **macOS says it cannot verify the app?** It is not notarized by Apple (that needs a paid developer account). Open *System Settings, Privacy & Security* and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/MultiServerView.app` once. [Details](docs/install.md#macos)
+
+macOS, Linux packages, dependencies and uninstalling: **[Installation guide](docs/install.md)**
 
 ## Vault and security
 
-Your vault is encrypted with **AES-256-GCM**, using a key derived from your master password (**PBKDF2-SHA256, 600,000 iterations**). It is encrypted before it leaves your PC.
+Your vault is encrypted with **AES-256-GCM**, using a key derived from your master password (**PBKDF2-SHA256, 600,000 iterations**). It is encrypted before it leaves your PC. If you like, unlock it with **Windows Hello** or **Touch ID** (off by default, the master password is needed once after every restart).
 
 You choose where it lives:
 
@@ -153,7 +157,7 @@ SSH host keys are trusted on first use. If a known key changes, the connection i
 | [Features](docs/features.md) | Every feature in detail, import limits, `msv` |
 | [AI tools](docs/ai-tools.md) | MCP setup, permissions and limits |
 | [Vault and security](docs/vault.md) | Vault sources, conflicts, data locations, full reset |
-| [Installation](docs/install.md) | Windows and Linux |
+| [Installation](docs/install.md) | Windows, Linux and macOS |
 | [Keyboard shortcuts](docs/shortcuts.md) | All shortcuts |
 | [Development](docs/development.md) | Build, test, project layout |
 | [Comparison with Termius](docs/comparison-with-termius.md) | What is there and what is missing |
@@ -163,13 +167,13 @@ SSH host keys are trusted on first use. If a known key changes, the connection i
 - No Mosh, no AI autocomplete, no team features
 - PuTTY keys (`.ppk`) must first be converted to OpenSSH format in PuTTYgen
 - There is no Termius import
-- Windows: a running RDP window is briefly hidden while a menu, palette or dialog is open. The session keeps running
+- Windows: a running RDP window is briefly hidden while a palette, dialog or tab menu is open. The session keeps running
 
 ## How this project is built
 
 MultiServerView is **vibe-coded**: I built it together with an AI coding assistant. I steer the design and test the result, the assistant writes most of the code. The code has tests and the builds run a self-test, but **please review it yourself before trusting it with production credentials**, and report anything that looks wrong.
 
-It is inspired by [Termius](https://termius.com): one place for hosts, terminal, SFTP and a vault that is available everywhere. I wanted that workflow on Windows, with RDP and VNC included and under my own control. This is an independent project and not affiliated with Termius.
+It is inspired by [Termius](https://termius.com): one place for hosts, terminal, SFTP and a vault that is available everywhere. I wanted that workflow on Windows (and now Linux and macOS), with RDP and VNC included and under my own control. This is an independent project and not affiliated with Termius.
 
 ## License
 
