@@ -35,6 +35,14 @@ Only in the Linux and macOS apps (adjustable under Settings, *Remote Desktop (RD
 
 **WinRM (experimental).** A PowerShell prompt on a Windows server without SSH. HTTPS is recommended.
 
+**Android.** The shell of an Android device in a terminal tab, through `adb`. Needs the Android SDK platform tools on this PC (Windows: `winget install Google.PlatformTools`, Linux: package `adb` or `android-tools`); they are looked for in the usual folders and in `ANDROID_HOME`.
+
+- **Live screen:** *Screen* in the host details (or *Open live screen* in the context menu) shows the device in a tab, with the server of [scrcpy](https://github.com/Genymobile/scrcpy) that comes with the app. The mouse is the finger, the wheel scrolls, the right button is Back, the middle one Home, and you can type right away. `Ctrl+V` pastes the clipboard of this PC; characters without a key (umlauts, emoji) also go through the clipboard of the device. No sound. While the tab is open, a small program runs on the device; nothing stays installed. On Xiaomi devices, input needs *USB debugging (Security settings)* in the developer options.
+- USB and emulators: serial number as address, port 0. The host details list the connected devices.
+- Wi-Fi: address and port of *Wireless debugging*, after pairing once with the 6-digit code (also in the host details).
+- Jump hosts can be used for network devices.
+- AI tools can see and operate a device only if you allow it in its host details, see [AI tools](ai-tools.md).
+
 **Web hosts (integrated browser).** Open the web page of a firewall, router, Proxmox or printer in a tab.
 
 - On Windows it is a real browser (WebView2 with a private profile): pages look as usual, with back, forward, reload and an address bar. On macOS and Linux the page is shown through a local proxy, with the same buttons and address bar. There the tab only shows the host itself: other addresses open in the system browser.

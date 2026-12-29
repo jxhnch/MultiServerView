@@ -2,15 +2,17 @@ import { useEffect, useRef } from 'react';
 import type { Tab } from './appState';
 import { api, getPlatform, onEvent } from './bridge';
 import { allScreens, getScreen, sleep, type ScreenHandle } from './mcpScreens';
-import type { Server } from './types';
+import type { Server, SessionStatus } from './types';
 
 interface Deps {
-  open: (s: Server, forceNew?: boolean, kind?: 'session' | 'sftp') => Promise<void>;
+  open: (s: Server, forceNew?: boolean, kind?: 'session' | 'sftp' | 'screen') => Promise<void>;
   serversById: Map<string, Server>;
   setActive: (id: string) => void;
   closeTab: (id: string) => void;
   active: string;
   tabs: Tab[];
+  statuses: Record<string, SessionStatus>;
+  reconnect: (id: string) => void;
 }
 
 /** AI tools (MCP) operating remote screens. */
@@ -35,11 +37,21 @@ export function useMcpScreens(deps: Deps) {
           throw new Error('RDP screens can only be operated by AI tools in the Linux and macOS apps for now (Windows uses the native RDP control). VNC hosts work on both systems; for RDP use terminals or files on the server instead.');
         const found = () => allScreens().find((h) => h.serverId === server.id && h.state() === 'connected');
         if (!found()) {
-          await d.open(server, false, 'session');
+          const kind = server.protocol === 'android' ? 'screen' : 'session';
+          const tabIn = (...states: SessionStatus[]) => {
+            const { tabs, statuses } = mcpDeps.current;
+            return tabs.find((t) => t.serverId === server.id && t.kind === kind && states.includes(statuses[t.id]));
+          };
+          // a tab whose connection ended would only come to the front: connect it again
+          const dead = tabIn('closed', 'error');
+          await d.open(server, false, kind);
+          if (dead) {
+            d.reconnect(dead.id);
+            await sleep(300);
+          }
           const deadline = Date.now() + 55000;
           while (!found() && Date.now() < deadline) {
-            const failed = allScreens().find((h) => h.serverId === server.id && h.state() === 'error');
-            if (failed) throw new Error('The connection to ' + server.name + ' failed. Look at the tab in the window for the reason.');
+            if (tabIn('error')) throw new Error('The connection to ' + server.name + ' failed. Look at the tab in the window for the reason.');
             await sleep(300);
           }
         }

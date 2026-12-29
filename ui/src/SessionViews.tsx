@@ -10,13 +10,14 @@ import type { Tabs } from './useTabs';
 import { WebView } from './WebView';
 
 const TerminalView = lazy(() => import('./TerminalView').then((m) => ({ default: m.TerminalView })));
+const AndroidView = lazy(() => import('./AndroidView').then((m) => ({ default: m.AndroidView })));
 const VncView = lazy(() => import('./VncView').then((m) => ({ default: m.VncView })));
 
 interface Props {
   tabs: Tabs;
   servers: Server[];
   byId: Map<string, Server>;
-  open: (s: Server, forceNew?: boolean, kind?: 'session' | 'sftp') => Promise<void>;
+  open: (s: Server, forceNew?: boolean, kind?: 'session' | 'sftp' | 'screen') => Promise<void>;
   duplicate: (id: string) => void;
   openPanel: (s: Server) => void;
   goTo: (s: Section) => void;
@@ -65,6 +66,7 @@ export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatu
           <div key={t.id} className={'view' + (active === t.id ? ' on' : '')}>
             <SessionCloseContext.Provider value={() => closeTab(t.id)}>
             {t.kind === 'sftp' && <SftpView {...common} servers={servers} />}
+            {t.kind === 'screen' && <Suspense fallback={null}><AndroidView {...common} /></Suspense>}
             {t.kind === 'session' && isTerminalProtocol(s.protocol) && <TerminalSlot nodes={terminals.current} id={t.id} />}
             {t.kind === 'session' && s.protocol === 'vnc' && <Suspense fallback={null}><VncView {...common} /></Suspense>}
             {t.kind === 'session' && s.protocol === 'rdp' && <RdpView {...common} />}
@@ -87,7 +89,7 @@ export function SessionViews({ tabs: { tabs, setTabs, statuses, active, setStatu
       <TerminalPool
         nodes={terminals.current}
         items={tabs.flatMap((t) => {
-          if (t.kind === 'sftp') return [];
+          if (t.kind === 'sftp' || t.kind === 'screen') return [];
           return panesOf(t).flatMap((pane) => {
             const s = byId.get(pane.serverId);
             if (!s || !isTerminalProtocol(s.protocol)) return [];

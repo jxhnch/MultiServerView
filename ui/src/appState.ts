@@ -22,7 +22,8 @@ export type Theme = 'light' | 'dark';
 export interface Tab {
   id: string;
   serverId: string;
-  kind: 'session' | 'sftp' | 'split';
+  /** screen = live screen of an Android host, whose session is the shell. */
+  kind: 'session' | 'sftp' | 'screen' | 'split';
   panes?: SplitPane[];
   /** Split view: typing goes to all panes. */
   broadcast?: boolean;

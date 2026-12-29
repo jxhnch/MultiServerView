@@ -45,7 +45,7 @@ export function useSavedTabs(phase: Phase, { tabs, setTabs, active, setActive }:
     const opened = restorable.map(({ kind, servers }): Tab => {
       const tab: Tab = { id: crypto.randomUUID(), serverId: servers[0], kind, reconnectKey: 0 };
       if (kind === 'split') return { ...tab, panes: servers.map((serverId) => ({ id: crypto.randomUUID(), serverId, reconnectKey: 0 })), broadcast: false };
-      return { ...tab, asleep: kind === 'sftp' || !isTerminalProtocol(byId.get(servers[0])!.protocol) };
+      return { ...tab, asleep: kind === 'sftp' || kind === 'screen' || !isTerminalProtocol(byId.get(servers[0])!.protocol) };
     });
     setTabs((prev) => [...prev, ...opened]);
     setActive(opened[restorable.findIndex((t) => t.index === last?.active)]?.id ?? HOME);

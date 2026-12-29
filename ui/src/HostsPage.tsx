@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getUiSettings, onUiSettings } from './uiSettings';
 import { pointerDrag, useFlip } from './dragArrange';
-import { IconEdit, IconFolder, IconPlus, IconPower, IconRefresh, IconSearch, IconServer, IconStar, IconTrash, IconDuplicate, IconPlay, IconTerminal } from './Icons';
+import { IconEdit, IconFolder, IconMonitor, IconPlus, IconPower, IconRefresh, IconSearch, IconServer, IconStar, IconTrash, IconDuplicate, IconPlay, IconTerminal } from './Icons';
 import { api, type BulkLogin, type VmAction } from './bridge';
 import { BulkLoginDialog } from './BulkLoginDialog';
 import { HostTile } from './HostTile';
@@ -40,6 +40,7 @@ export function HostsPage({
   onSelect,
   onConnect,
   onSftp,
+  onScreen,
   onFav,
   onDuplicateHost,
   onDelete,
@@ -96,6 +97,8 @@ export function HostsPage({
   onSelect: (s: Server) => void;
   onConnect: (s: Server, forceNew: boolean) => void;
   onSftp: (s: Server) => void;
+  /** Live screen of an Android host. */
+  onScreen: (s: Server) => void;
   onFav: (s: Server) => void;
   onDuplicateHost: (s: Server) => void;
   onDelete: (s: Server) => void;
@@ -407,7 +410,7 @@ export function HostsPage({
   }
 
   const sub = (s: Server) => {
-    const base = s.protocol === 'serial' ? `serial, ${s.host} ${s.port} baud` : `${s.protocol}, ${s.username || s.host}`;
+    const base = s.protocol === 'serial' ? `serial, ${s.host} ${s.port} baud` : `${s.protocol}, ${s.protocol === 'android' ? s.host : s.username || s.host}`;
     const vm = vmInfo(s);
     // the VM ID next to the name: it is what the power button starts
     return vm && s.proxmoxRef ? `${base} · ${vm.short}` : base;
@@ -787,6 +790,7 @@ export function HostsPage({
             { label: 'Connect', icon: <IconPlay size={14} />, onClick: () => onConnect(menu.server, false) },
             { label: 'Connect in new tab', icon: <IconDuplicate size={14} />, onClick: () => onConnect(menu.server, true) },
             ...(menu.server.protocol === 'ssh' ? [{ label: 'Open SFTP', icon: <IconFolder size={14} />, onClick: () => onSftp(menu.server) }] : []),
+            ...(menu.server.protocol === 'android' ? [{ label: 'Open live screen', icon: <IconMonitor size={14} />, onClick: () => onScreen(menu.server) }] : []),
             { label: 'Edit details', icon: <IconEdit size={14} />, onClick: () => onSelect(menu.server), separator: true },
             { label: menu.server.favorite ? 'Remove favorite' : 'Mark as favorite', icon: <IconStar size={14} filled={menu.server.favorite} />, onClick: () => onFav(menu.server) },
             { label: 'Move to workspace…', icon: <IconFolder size={14} />, onClick: () => setWsDialog({ kind: 'move', server: menu.server }) },

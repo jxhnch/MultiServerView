@@ -248,12 +248,20 @@ export const IconGlobe = (p: IconProps) => (
   </Svg>
 );
 
+export const IconPhone = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="6.5" y="3" width="11" height="18" rx="2.5" />
+    <path d="M10.5 18h3" />
+  </Svg>
+);
+
 /** Matching icon for the protocol. */
 export function ProtocolIcon({ protocol, size = 16 }: { protocol: Protocol; size?: number }) {
   if (protocol === 'rdp') return <IconMonitor size={size} />;
   if (protocol === 'vnc' || protocol === 'teamviewer') return <IconScreen size={size} />;
   if (protocol === 'winrm') return <IconTerminal size={size} />;
   if (protocol === 'web') return <IconGlobe size={size} />;
+  if (protocol === 'android') return <IconPhone size={size} />;
   return <IconTerminal size={size} />;
 }
 

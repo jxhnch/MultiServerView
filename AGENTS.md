@@ -4,7 +4,7 @@ Handover for anyone who continues the work. User documentation is in `README.md`
 
 ## What it is
 
-Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM and web consoles with an encrypted vault. Windows, Linux and macOS share one host and one interface.
+Desktop app for SSH, SFTP, RDP, VNC, Telnet, serial, WinRM, Android devices and web consoles with an encrypted vault. Windows, Linux and macOS share one host and one interface.
 
 | Part | Role |
 |---|---|
@@ -67,6 +67,15 @@ Inside the window the page drags on its own (`useFileDrag.tsx`), the same on eve
 - macOS (`Linux/MacFileDrag.cs`): file promises, Finder names the target after the drop. The page never sees the button being released, so a release is sent to it at the end, otherwise it ignores the next press. Written against the Objective-C runtime, without another package.
 - Files dropped on the window: on Windows their paths come with the message of the page (`postMessageWithAdditionalObjects`), on macOS from the pasteboard of the drag. Linux has neither direction.
 
+## Android
+
+`Core/Android` runs `adb` of the Android platform tools, `Bridge.Android.cs` answers `android.*` and `scrcpy.*`, `AndroidService.cs` serves the `android_*` tools.
+
+- `adb` is only looked for in fixed folders and `ANDROID_HOME` (`Adb.Find`), never in the `PATH`. Arguments are passed as a list, serial numbers go through `AdbAddress`. The adb server belongs to all programs of the PC: never stop it.
+- A host has two kinds of tabs: `session` is the shell, `screen` the live screen (`AndroidView.tsx`).
+- Live screen: `ScrcpySession` copies the embedded scrcpy server to the device and joins its two sockets into one stream, which `WebSocketTcpProxy` passes to the page. `scrcpy.ts` reads the video (WebCodecs) and writes the input. Server and `scrcpy.ts` must have the same version, see `Core/Android/scrcpy/README.md`.
+- `ServerEntry.AiAccess` allows AI tools to use a device. It is off by default, only the person can switch it on, `update_host` takes it away when the address changes. It is checked for every call, also for `screen_*` on a tab the person opened.
+
 ## Rules that must hold
 
 - Secrets do not leave the host. Host lists carry `hasPassword`, the password itself is only read with `servers.password`. Keys, identities and tokens only have `has...` fields. `servers.save` without `password` keeps the stored one.
@@ -79,12 +88,12 @@ Inside the window the page drags on its own (`useFileDrag.tsx`), the same on eve
 - A terminal that reconnects by itself must not take the keyboard away from another terminal.
 - The Linux and macOS window uses the same few ports at every start (`StaticFileServer`). The web view keeps the interface settings per port, a random one would lose them.
 - Web tabs stay on `127.0.0.1`. Another loopback address breaks the access cookie in WebKit.
-- Features must not require a separate download of other software.
+- Features must not require a separate download of other software. Exception: Android hosts need `adb`, the host details say so if it is missing.
 - No secrets, vault files or build output in the repository (it is public).
 
 ## Tests
 
-- `dotnet test tests/MultiServerView.Core.Tests`. SSH tests are skipped without a local server, `scripts/test-sshd.sh` prepares one. The Check workflow runs them on Linux.
+- `dotnet test tests/MultiServerView.Core.Tests`. SSH tests are skipped without a local server, `scripts/test-sshd.sh` prepares one. The Check workflow runs them on Linux. The Android test needs `MSV_ADB_TEST_SERIAL` and operates that device, so use an emulator.
 - `multiserverview --selftest <folder>` tests the Linux and macOS host. `selftest.yml` runs the Windows window with real connections and real mouse drags to and from Explorer (started by hand).
 - The Windows app also compiles on Linux: `dotnet build src/MultiServerView.App -p:EnableWindowsTargeting=true`.
 - The interface has a type check but no tests of its own.
@@ -95,6 +104,7 @@ The version is in `src/Directory.Build.props`. A tag `v*` starts `release.yml`.
 
 ## Open points
 
+- Android was only tried with an emulator on Windows: Wi-Fi pairing, jump hosts, real devices and the live screen in the web views of Linux and macOS (WebCodecs) are untested.
 - The dialogs of Windows Hello and Touch ID cannot be tested on the build machines (no PIN, no finger). After changes there, try them once on real devices.
 - Updates are checked against a checksum but not signed. A signature needs a key that is kept outside the repository.
 - `VaultStore.List` and `Find` return the live objects. Use `Clone()` before changing one.

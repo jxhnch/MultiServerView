@@ -180,7 +180,7 @@ export function App() {
   }, []);
 
   const open = useCallback(
-    async (s: Server, forceNew = false, kind: 'session' | 'sftp' = 'session') => {
+    async (s: Server, forceNew = false, kind: 'session' | 'sftp' | 'screen' = 'session') => {
       setPaletteOpen(false);
       setPanel(null);
       setQuery('');
@@ -213,7 +213,7 @@ export function App() {
     [tabs, toast],
   );
 
-  useMcpScreens({ open, serversById: byId, setActive, closeTab, active, tabs });
+  useMcpScreens({ open, serversById: byId, setActive, closeTab, active, tabs, statuses: tabState.statuses, reconnect: tabState.reconnect });
 
   const duplicate = useCallback(
     (id: string) => {
@@ -311,6 +311,11 @@ export function App() {
     await open(saved, false, 'sftp');
   }
 
+  async function screenFromPanel(draft: Server) {
+    const saved = await save(draft);
+    await open(saved, false, 'screen');
+  }
+
   /** After "Clear vault": close everything that is open and reload. */
   async function afterVaultCleared() {
     setTabs([]);
@@ -365,6 +370,7 @@ export function App() {
       onSave={save}
       onConnect={connectFromPanel}
       onSftp={sftpFromPanel}
+      onScreen={screenFromPanel}
       onDelete={remove}
       onClose={() => setPanel(null)}
       onGoToKeys={() => goTo('keys')}
@@ -445,6 +451,7 @@ export function App() {
                   onSelect={openPanel}
                   onConnect={(s, forceNew) => void open(s, forceNew)}
                   onSftp={(s) => void open(s, false, 'sftp')}
+                  onScreen={(s) => void open(s, false, 'screen')}
                   onFav={(s) => void hosts.toggleFav(s)}
                   onDuplicateHost={(s) => void hosts.duplicateHost(s)}
                   onDelete={(s) => void hosts.deleteHost(s)}

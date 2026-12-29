@@ -1,6 +1,7 @@
 import type { Credentials } from './PasswordPrompt';
 import { isMac } from './platform';
 import {
+  type AndroidDeviceInfo,
   DEFAULT_PORT,
   type BrowseResult,
   type FileStat,
@@ -613,6 +614,14 @@ async function callMock(method: string, params: any): Promise<unknown> {
       if (devUrl) return { url: devUrl, username: '', password: '' };
       return onlyNative('VNC');
     }
+    case 'scrcpy.open': {
+      // Like msv-dev-vnc-url
+      const devUrl = localStorage.getItem('msv-dev-scrcpy-url');
+      if (devUrl) return { url: devUrl };
+      return onlyNative('The live screen');
+    }
+    case 'scrcpy.close':
+      return null;
     case 'web.open':
       return onlyNative('The integrated browser');
     case 'web.navigate':
@@ -647,6 +656,10 @@ async function callMock(method: string, params: any): Promise<unknown> {
       return {};
     case 'vms.power':
       return onlyNative('Controlling VMs');
+    case 'android.devices':
+      return { available: true, devices: [{ serial: 'R58M12ABCDE', state: 'device', model: 'Pixel 8' }, { serial: '192.168.1.60:41234', state: 'unauthorized', model: '' }] };
+    case 'android.pair':
+      return null;
     case 'serial.ports':
       return ['COM3', '/dev/ttyUSB0'];
     case 'hosts.detectOs':
@@ -1056,7 +1069,7 @@ export const getPlatform = (): Promise<PlatformInfo> =>
 
 /** The open tabs as they are remembered for the next start: only the ids of the hosts. */
 export interface SavedTabs {
-  tabs: { kind: 'session' | 'sftp' | 'split'; servers: string[] }[];
+  tabs: { kind: 'session' | 'sftp' | 'screen' | 'split'; servers: string[] }[];
   /** Position of the shown tab, -1 for the host list. */
   active: number;
 }
@@ -1216,6 +1229,8 @@ export const api = {
 
   vncOpen: (serverId: string, sessionId: string) => call<{ url: string; username: string; password: string }>('vnc.open', { serverId, sessionId }),
   vncClose: (sessionId: string) => call<void>('vnc.close', { sessionId }),
+  scrcpyOpen: (serverId: string, sessionId: string) => call<{ url: string }>('scrcpy.open', { serverId, sessionId }),
+  scrcpyClose: (sessionId: string) => call<void>('scrcpy.close', { sessionId }),
   webOpen: (serverId: string, sessionId: string, bounds: Rect) => call<{ native: boolean; url: string; address: string; origin: string; correction: string }>('web.open', { serverId, sessionId, ...bounds }),
   webLayout: (sessionId: string, bounds: Rect, visible: boolean) => call<void>('web.layout', { sessionId, ...bounds, visible }),
   webCommand: (sessionId: string, command: 'back' | 'forward' | 'reload' | 'home' | 'go' | 'external', url = '') =>
@@ -1238,6 +1253,10 @@ export const api = {
   teamviewerOpen: (serverId: string) => call<void>('teamviewer.open', { serverId }),
   vmsStatus: () => call<Record<string, VmState>>('vms.status'),
   vmsPower: (hostId: string, action: VmAction) => call<{ ok: boolean }>('vms.power', { hostId, action }),
+  /** Devices adb sees on this PC; available = false: adb is not installed. */
+  androidDevices: () => call<{ available: boolean; devices: AndroidDeviceInfo[] }>('android.devices'),
+  /** Wireless debugging: address and code are shown on the device. */
+  androidPair: (address: string, code: string) => call<void>('android.pair', { address, code }),
   serialPorts: () => call<string[]>('serial.ports'),
   hostsDetectOs: (ids: string[]) => call<{ id: string; os: string; error: string }[]>('hosts.detectOs', { ids }),
   sshPing: (sessionId: string) => call<boolean>('ssh.ping', { sessionId }),

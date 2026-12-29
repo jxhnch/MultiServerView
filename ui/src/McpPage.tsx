@@ -520,7 +520,8 @@ export function McpPage({ toast, workspaces = [] }: { toast: (msg: string, kind?
                     Only tools that look, nothing is changed: <code>list_hosts</code>, <code>get_host</code>, <code>read_file</code>, <code>list_directory</code>,{' '}
                     <code>file_info</code>, <code>file_checksum</code>, <code>list_keys</code>, <code>list_snippets</code>, <code>list_identities</code>,{' '}
                     <code>list_forwards</code>, <code>connection_history</code>, <code>local_list</code>, <code>local_read_file</code>, <code>list_proxmox</code>,{' '}
-                    <code>list_vmware_vms</code>, <code>vm_status</code>, <code>screen_list</code>, <code>screen_screenshot</code>.
+                    <code>list_vmware_vms</code>, <code>vm_status</code>, <code>screen_list</code>, <code>screen_screenshot</code>,{' '}
+                    <code>android_devices</code>, <code>android_info</code>, <code>android_screenshot</code>, <code>android_ui</code>, <code>android_logcat</code>, <code>android_apps</code>.
                   </p>
                 ) : (
                   <ul className="muted small" style={{ margin: '6px 0 0 18px' }}>
@@ -530,7 +531,7 @@ export function McpPage({ toast, workspaces = [] }: { toast: (msg: string, kind?
                       <code>delete_file</code>, <code>chmod_file</code>, <code>file_info</code>, <code>file_checksum</code>
                     </li>
                     <li>
-                      <strong>Terminals (SSH, Telnet, serial, WinRM):</strong> <code>terminal_open</code>, <code>terminal_send</code>, <code>terminal_key</code>, <code>terminal_read</code>,{' '}
+                      <strong>Terminals (SSH, Telnet, serial, WinRM, Android):</strong> <code>terminal_open</code>, <code>terminal_send</code>, <code>terminal_key</code>, <code>terminal_read</code>,{' '}
                       <code>terminal_close</code>, <code>list_terminals</code>
                     </li>
                     <li>
@@ -550,6 +551,12 @@ export function McpPage({ toast, workspaces = [] }: { toast: (msg: string, kind?
                       <strong>Remote desktops (RDP, VNC):</strong> <code>screen_open</code>, <code>screen_screenshot</code>, <code>screen_click</code>,{' '}
                       <code>screen_move</code>, <code>screen_drag</code>, <code>screen_scroll</code>, <code>screen_type</code>, <code>screen_key</code>,{' '}
                       <code>screen_close</code>, <code>screen_list</code> (needs the window open; RDP screens are controllable in the Linux app, VNC on both)
+                    </li>
+                    <li>
+                      <strong>Android (only devices you allow in the host details):</strong> <code>android_devices</code>, <code>android_info</code>,{' '}
+                      <code>android_screenshot</code>, <code>android_ui</code>, <code>android_tap</code>, <code>android_swipe</code>, <code>android_text</code>,{' '}
+                      <code>android_key</code>, <code>android_open</code>, <code>android_stop_app</code>, <code>android_apps</code>, <code>android_install</code>,{' '}
+                      <code>android_uninstall</code>, <code>android_push</code>, <code>android_pull</code>, <code>android_logcat</code>, <code>run_command</code>
                     </li>
                     <li>
                       <strong>Other:</strong> <code>connection_history</code>, <code>list_known_hosts</code>, <code>remove_known_host</code>, <code>list_proxmox</code>,{' '}

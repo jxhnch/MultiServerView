@@ -16,4 +16,10 @@
     <PackageReference Include="System.IO.Ports" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Live screen of Android devices: runs on the device (see Android/scrcpy/README.md) -->
+    <EmbeddedResource Include="Android/scrcpy/scrcpy-server-v5.2" LogicalName="scrcpy-server" />
+    <EmbeddedResource Include="Android/scrcpy/LICENSE" LogicalName="scrcpy-license" />
+  </ItemGroup>
+
 </Project>

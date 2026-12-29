@@ -86,6 +86,7 @@ public sealed partial class Bridge
             Protocol.Winrm => server.Password.Length == 0 || server.Username.Length == 0
                 ? throw new InvalidOperationException("WinRM needs a user name and a saved password for this host (edit the host).")
                 : new MultiServerView.Core.Windows.WinRmTerminalSession(server.Host, server.Port, server.Username, server.Password, CheckHost),
+            Protocol.Android => new MultiServerView.Core.Android.AdbTerminalSession(server, CheckHost, Jumps),
             _ => new SshTerminalSession(server, key, CheckHost, Jumps)
         };
         var pump = new SshPump(session, chunk => _emit(new { @event = "ssh.data", sessionId, data = Convert.ToBase64String(chunk) }));

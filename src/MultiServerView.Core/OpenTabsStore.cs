@@ -15,7 +15,7 @@ public sealed record OpenTabs(IReadOnlyList<SavedTab> Tabs, int Active)
 public sealed class OpenTabsStore
 {
     private const int MaxTabs = 200;
-    private static readonly string[] Kinds = ["session", "sftp", "split"];
+    private static readonly string[] Kinds = ["session", "sftp", "screen", "split"];
     private readonly string _file;
     private readonly object _gate = new();
 

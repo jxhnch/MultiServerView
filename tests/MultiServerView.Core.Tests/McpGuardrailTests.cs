@@ -63,6 +63,42 @@ public sealed class McpGuardrailTests : IDisposable
         Assert.Empty(_calls);
     }
 
+    private McpAppTools AndroidTools(bool localFiles, string? screenOf = null) => new(_vault,
+        (method, p) => { _calls.Add(method + p); return Task.FromResult<object?>(null); }, tap => _tap = tap, new ScreenHub(_ => { }), localFiles: () => localFiles,
+        android: new AndroidService(_vault, (_, _, _) => HostKeyTrust.Trusted, _ => null, new HistoryStore(Path.Combine(_dir, "history.json"))), androidHostOfScreen: _ => screenOf);
+
+    [Fact]
+    public async Task Android_tools_that_use_files_of_this_pc_need_the_file_switch()
+    {
+        string[] tools = ["android_push", "android_pull", "android_install"];
+        Assert.All(tools, t => Assert.True(AndroidTools(true).Has(t)));
+        Assert.All(tools, t => Assert.False(AndroidTools(false).Has(t)));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => AndroidTools(false).CallAsync("android_push", new JsonObject(), CancellationToken.None));
+        Assert.Contains("files on this PC", error.Message);
+        Assert.True(AndroidTools(false).Has("android_tap"));
+    }
+
+    [Fact]
+    public async Task A_device_the_user_did_not_allow_cannot_be_used()
+    {
+        var host = _vault.Upsert(new ServerEntry { Name = "phone", Host = "R58M12ABCDE", Protocol = Protocol.Android });
+        var tools = AndroidTools(true, screenOf: host.Id);
+        foreach (var name in new[] { "android_screenshot", "terminal_open", "screen_open" })
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.CallAsync(name, new JsonObject { ["host"] = "phone" }, CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tools.CallAsync("screen_screenshot", new JsonObject { ["screen"] = "tab the user opened" }, CancellationToken.None));
+        Assert.Empty(_calls);
+    }
+
+    [Fact]
+    public async Task Another_address_takes_the_permission_for_the_device_away()
+    {
+        _vault.Upsert(new ServerEntry { Name = "phone", Host = "R58M12ABCDE", Protocol = Protocol.Android, AiAccess = true });
+        await AndroidTools(true).CallAsync("update_host", new JsonObject { ["target"] = "phone", ["notes"] = "x" }, CancellationToken.None);
+        await AndroidTools(true).CallAsync("update_host", new JsonObject { ["target"] = "phone", ["host"] = "OTHER" }, CancellationToken.None);
+        Assert.Contains("\"aiAccess\":true", _calls[0]);
+        Assert.Contains("\"aiAccess\":false", _calls[1]);
+    }
+
     [Fact]
     public async Task A_character_split_over_two_chunks_stays_whole()
     {

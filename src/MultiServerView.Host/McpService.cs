@@ -20,6 +20,7 @@ public sealed class McpService : IMcpBackend, IDisposable
     private readonly HistoryStore? _history;
     private readonly Action? _onActivity;
     private readonly Action? _onInvalidate;
+    private readonly AndroidService? _android;
     private readonly McpHandler _handler;
     private readonly McpConnectionPool<SshExecSession> _sshPool = new(TimeSpan.FromSeconds(90));
     private readonly McpConnectionPool<PooledSftp> _sftpPool = new(TimeSpan.FromSeconds(90));
@@ -33,7 +34,7 @@ public sealed class McpService : IMcpBackend, IDisposable
     private HashSet<string> _allowedWorkspaces = new(StringComparer.OrdinalIgnoreCase);
     private long _lastActivityTick = long.MinValue;
 
-    public McpService(VaultStore vault, Func<string, int, string, HostKeyTrust> check, JumpResolver jumps, IMcpExtraTools? extra = null, HistoryStore? history = null, Action? onActivity = null, Action? onInvalidate = null)
+    internal McpService(VaultStore vault, Func<string, int, string, HostKeyTrust> check, JumpResolver jumps, IMcpExtraTools? extra = null, HistoryStore? history = null, Action? onActivity = null, Action? onInvalidate = null, AndroidService? android = null)
     {
         _vault = vault;
         _check = check;
@@ -41,6 +42,7 @@ public sealed class McpService : IMcpBackend, IDisposable
         _history = history;
         _onActivity = onActivity;
         _onInvalidate = onInvalidate;
+        _android = android;
         _handler = new McpHandler(this, extra);
     }
 
@@ -231,7 +233,12 @@ public sealed class McpService : IMcpBackend, IDisposable
     public async Task<McpExecResult> RunCommandAsync(string host, string command, int timeoutSeconds, CancellationToken ct)
     {
         if (IsReadOnly) throw new InvalidOperationException("The MCP server is in read-only mode.");
-        var (server, key) = Resolve(host, allowWinrm: true);
+        var (server, key) = Resolve(host, forCommands: true);
+        if (server.Protocol == Protocol.Android && _android != null)
+        {
+            var res = await _android.RunAsync(server.Id, $"run_command: {Snip(LogSecrets.Hide(command), 300)}", d => d.ShellAsync(command, TimeSpan.FromSeconds(timeoutSeconds), ct), ct);
+            return new McpExecResult(res.Text, res.Error, res.ExitCode, res.TimedOut);
+        }
         if (server.Protocol == Protocol.Winrm)
         {
             // Windows server without SSH: the command is PowerShell
@@ -347,7 +354,7 @@ public sealed class McpService : IMcpBackend, IDisposable
 
     private VaultStore Unlocked() => _vault.IsUnlocked ? _vault : throw new InvalidOperationException("The vault is locked. Unlock MultiServerView first.");
 
-    private (ServerEntry Server, KeyEntry? Key) Resolve(string reference, bool allowWinrm = false)
+    private (ServerEntry Server, KeyEntry? Key) Resolve(string reference, bool forCommands = false)
     {
         var allowed = AllowedSnapshot();
         var all = Unlocked().List().Where(s => AppSettings.IsWorkspaceAllowed(s.Workspace, allowed)).ToList();
@@ -356,8 +363,8 @@ public sealed class McpService : IMcpBackend, IDisposable
         if (matches.Count == 0) throw new KeyNotFoundException($"No host named \"{reference}\". Use list_hosts to see the available hosts.");
         if (matches.Count > 1) throw new InvalidOperationException($"\"{reference}\" matches {matches.Count} hosts. Use the id from list_hosts.");
         var server = _vault.FindResolved(matches[0].Id) ?? throw new KeyNotFoundException("Host not found.");
-        if (server.Protocol != Protocol.Ssh && !(allowWinrm && server.Protocol == Protocol.Winrm))
-            throw new InvalidOperationException($"\"{server.Name}\" is a {server.Protocol} host. Only SSH hosts are supported" + (allowWinrm ? " (and WinRM for commands)." : "."));
+        if (server.Protocol != Protocol.Ssh && !(forCommands && server.Protocol is Protocol.Winrm or Protocol.Android))
+            throw new InvalidOperationException($"\"{server.Name}\" is a {server.Protocol} host. Only SSH hosts are supported" + (forCommands ? " (and WinRM and Android for commands)." : "."));
         return (server, server.Auth == AuthMethod.Key ? _vault.FindKey(server.KeyId) : null);
     }
 }

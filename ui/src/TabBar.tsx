@@ -2,7 +2,7 @@ import { type PointerEvent, type RefObject } from 'react';
 import { HOME, type Section, type Tab } from './appState';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { HostTile } from './HostTile';
-import { IconClose, IconCloud, IconDuplicate, IconFolder, IconGrid, IconLock, IconPlus, IconRefresh, IconServer } from './Icons';
+import { IconClose, IconCloud, IconDuplicate, IconFolder, IconGrid, IconLock, IconMonitor, IconPlus, IconRefresh, IconServer } from './Icons';
 import { shortcut } from './shortcut';
 import type { Server, SourceInfo, SourceStatus } from './types';
 import type { Tabs } from './useTabs';
@@ -107,6 +107,11 @@ export function TabBar({ tabs: { tabs, statuses, active, setActive, closeTab, cl
             {t.kind === 'sftp' && (
               <span className="tab-kind">
                 <IconFolder size={11} /> SFTP
+              </span>
+            )}
+            {t.kind === 'screen' && (
+              <span className="tab-kind">
+                <IconMonitor size={11} /> Screen
               </span>
             )}
             <span className={`status-dot ${st}`} />

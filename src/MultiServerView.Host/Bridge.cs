@@ -77,10 +77,13 @@ public sealed partial class Bridge : IDisposable
                 _emit(new { @event = "vault.changed" });
             return result;
         }
+        _android = new AndroidService(vault, CheckHost, Jumps, history);
         var tools = new McpAppTools(vault, ForMcp, tap => { lock (_eventTaps) _eventTaps.Add(tap); }, _screens,
             () => _mcp!.IsReadOnly, ws => _mcp!.IsWorkspaceAllowed(ws), () => _mcp!.IsWorkspaceLimited, history,
-            () => _mcp!.AllowsLocalFiles, (key, title, message) => _confirm.AskAsync(key, title, message, "Allow"));
-        _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }), tools.CloseAllTerminals);
+            () => _mcp!.AllowsLocalFiles, (key, title, message) => _confirm.AskAsync(key, title, message, "Allow"),
+            _android, id => _androidScreens.TryGetValue(id, out var s) ? s.ServerId : null);
+        _mcp = new McpService(vault, CheckHost, Jumps, tools, history, () => emit(new { @event = "mcp.activity" }),
+            () => { tools.CloseAllTerminals(); _android.Invalidate(); }, _android);
         _mcp.Apply(settings.Current);
         PrivateTemp.Clean("edit", TimeSpan.FromDays(7));
         PrivateTemp.Clean("drag", TimeSpan.FromDays(1));
@@ -203,6 +206,7 @@ public sealed partial class Bridge : IDisposable
             "keys" or "identities" or "snippets" => CredentialsAsync(method, p),
             "ssh" or "shell" or "serial" => TerminalAsync(method, p),
             "vnc" or "web" or "rdp" => ScreensAsync(method, p),
+            "android" or "scrcpy" => AndroidAsync(method, p),
             "sftp" or "local" => FilesAsync(method, p),
             "forwards" or "knownhosts" or "history" => NetworkAsync(method, p),
             "confirm" or "settings" or "app" or "mcp" or "update" or "dialog" or "window" => AppAsync(method, p),
@@ -230,6 +234,7 @@ public sealed partial class Bridge : IDisposable
         _rdp.CloseAll();
         _rdpWeb?.CloseAll();
         _vncProxy.CloseAll();
+        foreach (var id in _androidScreens.Keys.ToList()) CloseAndroidScreen(id);
         foreach (var tid in _tunnels.Keys.ToList()) CloseTunnel(tid);
         _forwards.StopAll();
         _mcp.InvalidateConnections();
@@ -278,6 +283,7 @@ public sealed partial class Bridge : IDisposable
     {
         _auto.Dispose();
         _mcp.Dispose();
+        _android.Dispose();
         _forwards.Dispose();
         CloseAllVaultSessions();
         Task.WaitAll(_closingEdits.Keys.ToArray(), TimeSpan.FromSeconds(10));

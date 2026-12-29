@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using MultiServerView.Core.Android;
 using MultiServerView.Core.Web;
 
 namespace MultiServerView.Core.Net;
@@ -11,7 +12,7 @@ public static class Reachability
 {
     public const string Up = "up", Closed = "closed", Down = "down";
 
-    /// <summary>null = cannot be checked from here (serial port, TeamViewer, behind a jump host, unusable address).</summary>
+    /// <summary>null = cannot be checked from here (serial port, USB device, TeamViewer, behind a jump host, unusable address).</summary>
     public static (string Host, int Port)? TargetOf(ServerEntry server)
     {
         if (server.Protocol is Protocol.Serial or Protocol.Teamviewer || server.JumpHostId.Length > 0) return null;
@@ -21,6 +22,15 @@ public static class Reachability
             {
                 var web = WebTarget.Parse(server);
                 return (web.Host, web.Port);
+            }
+            catch (ArgumentException) { return null; }
+        }
+        if (server.Protocol == Protocol.Android)
+        {
+            try
+            {
+                var device = AdbAddress.Parse(server.Host, server.Port);
+                return device.IsNetwork ? (device.Host, device.Port) : null;
             }
             catch (ArgumentException) { return null; }
         }
